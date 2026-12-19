@@ -4,7 +4,7 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
-  known: {}, quiet: true, offline: false,
+  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null,
 };
 function newForm() { return { machine: null, code: null, text: '', priority: null, days: [], slots: [] }; }
 
@@ -213,38 +213,77 @@ function customerCard(r) {
 }
 
 // --- Office
+const followCard = (r) => `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${r.status === 'paid' ? 'ok' : r.status === 'invoiced' || r.status === 'done' ? 'wait' : r.status === 'on_the_way' ? 'now' : ''}">${T(...STATUS[r.status])}</span></div>
+    <p class="faint">${machine(r.machine)}${r.tech ? '<br>' + h(r.tech.name) : ''}${r.eta && r.status === 'on_the_way' ? ', ' + T('arrivée vers ', 'arriving at about ') + hour(r.eta) : ''}</p>${track(r)}</article>`;
+const table = (head, rows) => `<div class="table-wrap"><table class="table"><thead><tr>${head.map((x) => `<th${x.startsWith('>') ? ' class="r"' : ''}>${x.replace(/^>/, '')}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+
 function viewOffice() {
   const o = S.office;
   if (!o) return `<div class="desk"><div class="stats" aria-hidden="true">${'<div class="sk stat-sk"></div>'.repeat(4)}</div><div class="wide">${skeleton(3)}${skeleton(3, 'tall')}</div></div>`;
-  const sel = o.queue.find((r) => r.id === S.pick) || o.queue[0];
   const found = o.stuck.filter((r) => r.found);
   const urgent = o.queue.filter((r) => r.priority === 'P1').length;
-  const stat = (n, label, hint, alert) => `<div class="stat ${alert ? 'alert' : ''}"><b class="num">${n}</b><span>${label}</span><small>${hint || '&nbsp;'}</small></div>`;
-  const item = (r) => `<button class="pick ${sel && r.id === sel.id ? 'selected' : ''}" data-act="pick" data-id="${r.id}"${fresh(r)}><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${prioTag(r.priority)}</button>`;
-  const follow = (r) => `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${r.status === 'paid' ? 'ok' : r.status === 'invoiced' || r.status === 'done' ? 'wait' : ''}">${T(...STATUS[r.status])}</span></div>
-    <p class="faint">${machine(r.machine)}${r.tech ? '<br>' + h(r.tech.name) : ''}${r.eta && r.status === 'on_the_way' ? ', ' + T('arrivée vers ', 'arriving at about ') + hour(r.eta) : ''}</p>${track(r)}
-    ${r.visits.length ? `<div class="between"><span>${T('Facture', 'Invoice')} <strong class="num">${money(total(r))}</strong> <span class="faint">${T('hors taxes', 'excl. VAT')}</span></span>
-      ${r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : ''}</div>` : ''}</article>`;
+  const stat = (key, n, label, hint, alert) => `<button class="stat ${alert ? 'alert' : ''}" data-act="tab" data-tab="${key}" aria-pressed="${S.tab === key}"><b class="num">${n}</b><span>${label}</span><small>${hint}</small></button>`;
+  const body = { plan: officePlan, visits: officeVisits, parts: officeParts, money: officeMoney }[S.tab](o, found);
   return `<div class="desk">
     <div class="stats">
-      ${stat(o.queue.length, T('à planifier', 'to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
-      ${stat(o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
-      ${stat(`${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), T('voir plus bas où les prendre', 'see below where to take them'))}
-      ${stat(o.counts.owed, T('factures à encaisser', 'invoices to collect'), o.counts.owed ? money(o.counts.owed_total) : T('depuis le début de la démo', 'since the demo started'))}
+      ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
+      ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
+      ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), T('où les prendre', 'where to take them'))}
+      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), `${money(Math.round(o.late.total)).replace(/[.,]00/, '')} ${T('en retard', 'overdue')}`)}
     </div>
-    <div class="wide">
-    <div class="stack-l">
-      <section class="stack"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2><p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p></div>
-        ${o.queue.length ? `<div class="list">${o.queue.map(item).join('')}</div>` : `<div class="empty">${T('Rien à planifier. Les demandes des clients arrivent ici.', 'Nothing to schedule. Customer requests arrive here.')}</div>`}</section>
-      <section class="stack"><div><h2>${T('Suivi des demandes', 'Requests in progress')}</h2><p class="hint">${T('De la visite au paiement.', 'From the visit to the payment.')}</p></div>
-        ${o.live.length ? o.live.map(follow).join('') : `<div class="empty">${T('Aucune visite en cours pour les demandes envoyées ici.', 'No visit under way yet for the requests sent here.')}</div>`}</section>
-    </div>
-    <div class="stack-l">${sel ? detail(sel) : `<div class="empty">${T('Quand un client envoie une demande, vous voyez ici les pièces probables et qui envoyer.', 'When a customer sends a request, you see here the likely parts and who to send.')}</div>`}
-      <section class="stack"><div><h2>${T('Pièces attendues qui sont déjà chez nous', 'Awaited parts that are already in the company')}</h2>
-        <p class="hint">${T(`${o.stuck.length} visites de la semaine attendent une pièce. Pour ${found.length}, la pièce est déjà dans un magasin ou un camion de Brévane.`, `${o.stuck.length} visits this week are waiting for a part. For ${found.length} of them, the part is already in a Brévane warehouse or van.`)}</p></div>
-        <div class="two">${found.slice(0, 6).map((r) => `<div class="card"><div class="between"><strong>${h(r.customer.name)}</strong>${prioTag(r.priority)}</div><div>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}</div><div class="faint">${place(r.found)}</div></div>`).join('')}</div></section>
-      <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section></div>
-    </div></div>`;
+    ${body}
+    <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
+  </div>`;
+}
+function officePlan(o) {
+  const sel = o.queue.find((r) => r.id === S.pick) || o.queue[0];
+  const item = (r) => `<button class="pick ${sel && r.id === sel.id ? 'selected' : ''}" data-act="pick" data-id="${r.id}"${fresh(r)}><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${prioTag(r.priority)}</button>`;
+  if (!o.queue.length) return `<div class="empty">${T('Rien à planifier. Quand un client envoie une demande, vous voyez ici les pièces probables et qui envoyer.', 'Nothing to schedule. When a customer sends a request, you see here the likely parts and who to send.')}</div>`;
+  return `<div class="wide">
+    <section class="stack"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2><p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p></div><div class="list">${o.queue.map(item).join('')}</div></section>
+    ${detail(sel)}</div>`;
+}
+function officeVisits(o) {
+  const q = S.vq.trim().toLowerCase();
+  const rows = o.today.filter((r) => (!S.vsite || r.site === S.vsite) && (!q || `${r.customer} ${r.tech || ''} ${r.city}`.toLowerCase().includes(q)));
+  const state = (r) => r.status === 'on_the_way' ? `<span class="tag now">${T('En route, arrivée vers ', 'En route, arriving at about ')}${hour(r.eta)}</span>`
+    : r.status === 'on_site' ? `<span class="tag wait">${T('Sur place', 'On site')}</span>` : r.waiting ? `<span class="tag">${T('Attend une pièce', 'Waiting for a part')}</span>` : `<span class="tag">${T('Planifiée', 'Scheduled')}</span>`;
+  const site = (k, label) => `<button class="chip" aria-pressed="${S.vsite === k}" data-act="site" data-site="${k || ''}">${label}</button>`;
+  return `${o.live.length ? `<section class="stack"><div><h2>${T('Demandes envoyées avec Sitôt', 'Requests sent through Sitôt')}</h2><p class="hint">${T('De la visite au paiement.', 'From the visit to the payment.')}</p></div><div class="two">${o.live.map(followCard).join('')}</div></section>` : ''}
+    <section class="stack"><div><h2>${T('Visites d’aujourd’hui', 'Today’s visits')}</h2><p class="hint">${T('Un client appelle pour savoir quand vient le technicien ? Cherchez-le ici.', 'A customer calls to ask when the technician is coming? Find them here.')}</p></div>
+      <div class="tools"><input type="search" id="vq" placeholder="${T('Client, ville ou technicien', 'Customer, town or technician')}" value="${h(S.vq)}">${site(null, T('Les deux agences', 'Both sites'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div>
+      ${rows.length ? table([T('Créneau', 'Slot'), T('Client', 'Customer'), T('Machine', 'Machine'), T('Technicien', 'Technician'), T('État', 'Status')],
+        rows.map((r) => `<tr><td class="nw">${slot(r.slot)}</td><td><strong>${h(r.customer)}</strong><br><span class="faint">${h(r.city)}</span></td><td>${machine(r.machine)}<br><span class="faint">${symptom(r)}</span></td><td>${h(r.tech || '')}</td><td>${state(r)}</td></tr>`))
+        : `<div class="empty">${T('Aucune visite ne correspond.', 'No visit matches.')}</div>`}</section>`;
+}
+function officeParts(o, found) {
+  const rows = [...found, ...o.stuck.filter((r) => !r.found)];
+  return `<section class="stack"><div><h2>${T('Pièces attendues', 'Awaited parts')}</h2>
+    <p class="hint">${T(`${o.stuck.length} visites de la semaine attendent une pièce. Pour ${found.length}, la pièce est déjà dans un magasin ou un camion de Brévane : inutile d’attendre la livraison.`, `${o.stuck.length} visits this week are waiting for a part. For ${found.length} of them the part is already in a Brévane warehouse or van: no need to wait for the delivery.`)}</p></div>
+    ${table([T('Client', 'Customer'), T('Pièce', 'Part'), T('Où elle est', 'Where it is'), T('Visite prévue', 'Planned visit'), T('Urgence', 'Urgency')],
+      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td></tr>`))}</section>`;
+}
+function officeMoney(o) {
+  const STEP_NAME = { first: T('Rappel aimable', 'Friendly reminder'), second: T('Deuxième rappel, avec les pénalités légales', 'Second reminder, with the legal late fees'), formal: T('Mise en demeure, à valider par une personne', 'Formal notice, for a person to approve') };
+  const bill = (r) => {
+    const v = r.visits[r.visits.length - 1], review = v.invoice.status === 'to_review';
+    const state = r.status === 'paid' ? ['ok', T('Payée', 'Paid')] : r.status === 'invoiced' ? ['wait', T('À encaisser avant le ', 'To collect by ') + dayName(v.invoice.due)]
+      : r.status === 'done' ? ['', T('Le client doit confirmer que ça marche', 'Customer to confirm it works')] : ['', T('Retour à faire', 'Return visit to come')];
+    return `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${state[0]}">${state[1]}</span></div>
+      ${invoiceTable(v, r.plan)}
+      ${review ? `<p class="where wait">${T('À vérifier avant envoi : ', 'To check before sending: ')}${v.invoice.doubts.map((d) => ({ total: T('le total ne correspond pas au tarif', 'the total does not match the price list'), duration: T('durée inhabituelle', 'unusual duration'), unknown_part: T('pièce hors catalogue', 'part not in the catalogue') }[d] || d)).join(', ')}</p>` : ''}
+      <div class="between"><span class="faint">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</span>
+        ${review ? `<button class="btn small" data-act="approve" data-id="${r.id}">${T('Valider', 'Approve')}</button>` : r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : ''}</div></article>`;
+  };
+  const L = o.late;
+  return `<section class="stack"><div><h2>${T('Factures des visites faites avec Sitôt', 'Invoices of the visits done through Sitôt')}</h2><p class="hint">${T('Calculées par le code selon le contrat et le tarif de l’agence. Les douteuses attendent votre validation.', 'Calculated by code from the contract and the site’s price list. Doubtful ones wait for your approval.')}</p></div>
+      ${o.billed.length ? `<div class="two">${o.billed.map(bill).join('')}</div>` : `<div class="empty">${T('Pas encore de facture. Elle apparaît ici dès qu’un technicien termine une visite.', 'No invoice yet. It appears here as soon as a technician finishes a visit.')}</div>`}</section>
+    <section class="stack"><div><h2>${T('Factures de visites en retard dans les livres', 'Overdue visit invoices in the books')}</h2>
+      <p class="hint">${T(`${L.count.toLocaleString(locale())} factures, ${money(L.total)} TTC, au 30 novembre 2026. ${L.never.toLocaleString(locale())} n’ont jamais été relancées. Sitôt propose l’étape suivante ; dans cette démo rien n’est envoyé.`, `${L.count.toLocaleString(locale())} invoices, ${money(L.total)} including VAT, on 30 November 2026. ${L.never.toLocaleString(locale())} were never chased. Sitôt proposes the next step; in this demo nothing is sent.`)}</p></div>
+      <div class="three">${['first', 'second', 'formal'].map((k) => `<div class="card"><b class="num">${(L.steps[k] || 0).toLocaleString(locale())}</b>${STEP_NAME[k]}<div class="faint">${k === 'first' ? T('jamais relancée, ou moins de 15 jours de retard', 'never chased, or less than 15 days late') : k === 'second' ? T('15 jours de retard ou plus, un rappel déjà envoyé', '15 days late or more, one reminder already sent') : T('30 jours de retard ou plus, au moins deux rappels envoyés', '30 days late or more, at least two reminders sent')}</div></div>`).join('')}</div>
+      ${table([T('Facture', 'Invoice'), T('Client', 'Customer'), '>' + T('Montant TTC', 'Amount incl. VAT'), '>' + T('Jours de retard', 'Days late'), '>' + T('Relances', 'Reminders sent'), T('Étape suivante', 'Next step')],
+        L.top.map((x) => `<tr><td class="nw">${h(x.number)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${x.site === 'PARIS' ? 'Paris' : 'Lyon'}</span></td><td class="r">${money(x.amount)}</td><td class="r">${x.late}</td><td class="r">${x.reminders}</td><td>${STEP_NAME[x.step]}</td></tr>`))}
+      <p class="faint">${T('Les 12 plus grosses. Source : ', 'The 12 largest. Source: ')}${h(L.source)}</p></section>`;
 }
 function detail(r) {
   const c = r.customer;
@@ -282,12 +321,29 @@ function viewTech() {
   return `<div class="phone stack-l">
     <div class="stack"><div><h1>${T('Bonjour', 'Hello')} ${h(me.name.split(' ')[0])}</h1>
       <p class="lede">${now.length ? T(`${plural(now.length, 'visite', 'visites')} aujourd’hui.`, `${plural(now.length, 'visit', 'visits')} today.`) : T('Pas de visite aujourd’hui.', 'No visit today.')} ${T('Touchez une visite pour l’ouvrir.', 'Tap a visit to open it.')}</p></div>
-      <select id="tech" aria-label="${T('Technicien', 'Technician')}">${S.techs.map((t) => `<option value="${t.id}" ${t.id === S.tech ? 'selected' : ''}>${h(t.name)}, ${t.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${plural(t.visits, T('visite', 'visit'), T('visites', 'visits'))}</option>`).join('')}</select></div>
+      <label class="switch faint">${T('Démo : voir la semaine de', 'Demo: see the week of')} <select id="tech">${S.techs.map((t) => `<option value="${t.id}" ${t.id === S.tech ? 'selected' : ''}>${h(t.name)}, ${t.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${plural(t.visits, T('visite', 'visit'), T('visites', 'visits'))}</option>`).join('')}</select></label></div>
     ${S.result ? resultCard(S.result) : ''}
+    ${vanCard(now)}
     ${S.day.length ? days.map((d) => `<section class="stack"><h2>${d === today ? T('Aujourd’hui, ', 'Today, ') : ''}${dayName(d)}</h2>
       ${S.day.filter((r) => r.day === d).map((r) => (r.id === open ? visitCard(r) : visitRow(r))).join('')}</section>`).join('') : `<div class="empty">${T('Aucune visite prévue cette semaine.', 'No visit planned this week.')}</div>`}${foot()}</div>`;
 }
-const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"${fresh(r)}><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}</span></span>${r.status === 'assigned' ? prioTag(r.priority) : `<span class="tag wait">${T(...STATUS[r.status])}</span>`}</button>`;
+const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"${fresh(r)}><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${r.status === 'assigned' ? prioTag(r.priority) : `<span class="tag wait">${T(...STATUS[r.status])}</span>`}</button>`;
+// What to put in the van before leaving: the parts today's visits need for sure, and the likely ones.
+function vanCard(visits) {
+  const rows = [];
+  for (const r of visits) {
+    if (r.status !== 'assigned' || r.kind === 'preventive') continue;
+    for (const p of r.parts) if (r.need || p.p >= 0.1) rows.push({ r, p, inVan: !!(p.where[0] && p.where[0].place === 'van'), loaded: r.loaded.includes(p.ref) });
+  }
+  if (!rows.length) return '';
+  rows.sort((a, b) => !!b.r.need - !!a.r.need || b.p.p - a.p.p);
+  const left = rows.filter((x) => !x.inVan && !x.loaded).length;
+  return `<section class="card stack van"><div><h2>${T('Avant de quitter l’agence', 'Before you leave the depot')}</h2>
+    <p class="hint">${left ? T(`${plural(left, 'pièce', 'pièces')} à prendre pour les visites d’aujourd’hui.`, `${plural(left, 'part', 'parts')} to take for today’s visits.`) : T('Votre camion a ce qu’il faut pour aujourd’hui.', 'Your van has what today’s visits need.')}</p></div>
+    <div class="parts">${rows.map(({ r, p, inVan, loaded }) => `<div class="part known"><div class="between"><div><div>${h(partName(p.name))} ${r.need ? `<span class="tag p1">${T('Indispensable', 'Needed')}</span>` : `<span class="tag">${T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)}</span>`}</div>
+      <div class="faint">${r.slot.slice(0, 5)}, ${h(r.customer.name)}</div><div class="faint">${place(p.where[0])}</div></div>
+      ${inVan ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : p.where[0] ? `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>` : ''}</div></div>`).join('')}</div></section>`;
+}
 function visitCard(r) {
   const c = r.customer, addr = `${c.address || ''}, ${c.postcode || ''} ${c.city || ''}`;
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
@@ -417,6 +473,9 @@ const ACTIONS = {
   send: async () => { const f = S.form; await api('/api/requests', { customer: S.customer, machine: f.machine, code: f.code, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots }); S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
   pick: (d) => { S.pick = d.id; },
+  tab: (d) => { S.tab = d.tab; },
+  site: (d) => { S.vsite = d.site || null; },
+  approve: (d) => post(d.id, 'invoice'),
   assign: (d) => post(d.id, 'assign', { tech: d.tech, day: d.day, slot: d.slot }),
   paid: (d) => post(d.id, 'paid'),
   open: (d) => { S.open = d.id; S.leaving = S.closing = null; },
@@ -444,7 +503,7 @@ const ACTIONS = {
   dismiss: () => { S.result = null; },
 };
 
-const NET = new Set(['send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read']);  // these talk to the server
+const NET = new Set(['send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve']);  // these talk to the server
 const NAV = new Set(['enter', 'leave']);
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-home]')) { e.preventDefault(); S.customer = S.mine = null; return go('customer'); }
@@ -467,6 +526,10 @@ document.addEventListener('input', async (e) => {
     if (had !== !!S.form.text.trim()) { render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   }
   if (e.target.id === 'said') S.closing.text = e.target.value;
+  if (e.target.id === 'vq') {
+    S.vq = e.target.value; render(true);
+    const v = document.getElementById('vq'); v.focus(); v.setSelectionRange(v.value.length, v.value.length);
+  }
   if (e.target.id === 'q') {
     S.q = e.target.value;
     S.found = await api('/api/customers?q=' + encodeURIComponent(S.q));

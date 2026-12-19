@@ -235,8 +235,41 @@ def office():
     owed = [r for r in requests.values() if r["status"] == "invoiced"]
     counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
                   owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
-    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts,
+    order = dict(on_the_way=0, on_site=1, assigned=2)
+    today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
+    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts, today=[brief(r) for r in today],
+                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY,
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
+
+
+def brief(r):
+    """One line of the office's list of visits: enough to answer "when is the technician coming?"."""
+    m, c = B.machines.get(r["machine"], {}), customers.get(r["client"], {})
+    tech = dispatcher.techs.get(r["tech"]) if r["tech"] else None
+    return dict(id=r["id"], site=r["site"], kind=r["kind"], priority=r["priority"], status=r["status"], slot=r["slot"], code=r["code"], need=r["need"],
+                waiting=r["waiting"], customer=c.get("name", r["client"]), city=c.get("city", ""), tech=tech and tech["name"], eta=r["eta"] and r["eta"].isoformat(),
+                machine=dict(type=m.get("type", ""), brand=m.get("marque", ""), where=m.get("localisation", "")))
+
+
+def _late_invoices():
+    """Unpaid visit invoices past their due date in both sites' books, largest first, each with the next step of the reminder ladder."""
+    rows = [("PARIS", r["numero"], r["client_ref"], r["nature"], r["montant_ttc"], r["date_echeance"], r["date_reglement"], r["nb_relances"]) for r in B.paris_invoices]
+    rows += [("LYON", next(iter(r.values())), r["Code client"], r["Nature"], r["Total TTC"], r["Echéance"], r["Réglée le"], r["Relances"]) for r in B.lyon_invoices]
+    out = []
+    for site, number, client, nature, amount, due, paid_on, chased in rows:
+        amount, due = B.number(amount), B.day(due)
+        if B.day(paid_on) is None and amount and amount > 0 and due and due < B.TODAY and nature.lower() == "intervention":
+            late, sent = (B.TODAY - due).days, int(B.number(chased) or 0)
+            # Nobody gets a formal notice before two reminders: most customers pay, only late.
+            step = "formal" if late >= 30 and sent >= 2 else "second" if late >= 15 and sent >= 1 else "first"
+            out.append(dict(number=number, site=site, customer=customers.get(client, {}).get("name", client), amount=amount, due=due.isoformat(), late=late,
+                            reminders=sent, step=step))
+    return sorted(out, key=lambda x: -x["amount"])
+
+
+LATE = _late_invoices()
+LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), steps=dict(Counter(x["step"] for x in LATE)), top=LATE[:12],
+                    never=sum(not x["reminders"] for x in LATE), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
 
 
 def awaited():
