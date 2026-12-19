@@ -15,6 +15,7 @@ import export
 import learning
 import report
 from app.scenarios import snapshot
+from app import kit as van_kit
 from app.live_state import State
 
 state = None
@@ -151,6 +152,9 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send(422, json.dumps(dict(error=str(exc))).encode())
             return self._send(200, payload, compressed=compress)
+        if url.path == "/api/kit":
+            # Historical data only, computed once: no need for the live request lock.
+            return self._api(van_kit.proposal, lock=False)
         if m := re.fullmatch(r"/api/export/(paris|lyon)", url.path):
             with core.lock:
                 name, body = export.invoices(core.requests, m[1].upper(), core.NOW.date(), core.B.machines)
@@ -177,6 +181,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     learning.start()
+    van_kit.proposal()  # 1-2 s once, so the office's van kit card opens at once
     state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
     state.restore()
     port = int(os.environ.get("PORT", 8000))

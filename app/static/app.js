@@ -354,7 +354,32 @@ function officeParts(o, found) {
   return `<section class="stack"><div><h2>${T('Pièces attendues', 'Awaited parts')}</h2>
     <p class="hint">${T(`${o.stuck.length} visites de la semaine attendent une pièce. Pour ${found.length}, la pièce est déjà dans un magasin ou un camion de Brévane : inutile d’attendre la livraison. Réservez-la et le technicien voit où la prendre.`, `${o.stuck.length} visits this week are waiting for a part. For ${found.length} of them the part is already in a Brévane warehouse or van: no need to wait for the delivery. Reserve it and the technician sees where to take it.`)}</p></div>
     ${table([T('Client', 'Customer'), T('Pièce', 'Part'), T('Où elle est', 'Where it is'), T('Visite prévue', 'Planned visit'), T('Urgence', 'Urgency'), ''],
-      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}</section>`;
+      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}
+    ${vanKit()}</section>`;
+}
+// Van kit (app/kit.py): the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
+function vanKit() {
+  const k = S.kit;
+  if (!k) { if (!S.kitAsked) { S.kitAsked = true; api('/api/kit').then((x) => { S.kit = x; render(true); }, () => { S.kitAsked = false; }); } return skeleton(2); }
+  S.kitRate = S.kitRate || Object.fromEntries(k.sites.map((s) => [s.site, s.labour]));
+  const pct = (x) => `${Math.round(x * 100)} %`, n0 = (x) => x.toLocaleString(locale());
+  const hours = k.sites.reduce((a, s) => a + s.hours_year, 0), visits = k.sites.reduce((a, s) => a + s.avoided_year, 0);
+  const parts = (list) => list.map((p) => `<tr><td>${h(partName(p.name))}<br><span class="faint">${h(p.ref)}</span></td><td class="r nw">${money(p.price)}</td><td class="r">${p.uses}</td><td class="faint">${h(p.source)}</td></tr>`).join('');
+  const head = [T('Pièce', 'Part'), '>' + T('Prix d’achat', 'Purchase price'), '>' + T('Poids', 'Weight'), T('Source', 'Source')];
+  return `<div class="stack"><h2>${T('Kit du camion : même budget, autres pièces', 'Van kit: same budget, different parts')}</h2>
+    <p class="hint">${T(`Le kit de 2019 est le même dans les 62 camions : ${k.current_refs} références, ${money0(k.budget)} par camion. Nous gardons ce budget et choisissons, par site, les pièces les plus utilisées par euro. Une panne bloquée faute de pièce compte ${k.stall_weight} fois. Choisi sur les visites avant le 1er juin 2026, mesuré sur ${h(k.window)}, que le calcul n’a pas vu.`,
+      `The 2019 kit is the same in all 62 vans: ${k.current_refs} references, ${money0(k.budget)} a van. We keep that budget and choose, per site, the parts used most per euro. A breakdown stalled for a part counts ${k.stall_weight} times. Chosen on visits before 1 June 2026, measured on ${h(k.window)}, which it had not seen.`)}</p>
+    ${table(['', '>' + T('Kit 2019', '2019 kit'), '>' + T('Kit proposé', 'Proposed kit')], k.sites.flatMap((s) => [
+      `<tr><td colspan="3"><strong>${h(s.name)}</strong></td></tr>`,
+      `<tr><td>${T('Pannes bloquées faute de pièce, pièce dans le camion', 'Breakdowns stalled for a part, part in the van')}<br><span class="faint">${T(`sur ${n0(s.now.stalled_n)}`, `of ${n0(s.now.stalled_n)}`)}</span></td><td class="r num">${pct(s.now.stalled)}</td><td class="r num"><strong>${pct(s.new.stalled)}</strong></td></tr>`,
+      `<tr><td>${T('Pièces nécessaires présentes dans le camion', 'Needed parts already in the van')}</td><td class="r num">${pct(s.now.all)}</td><td class="r num">${pct(s.new.all)}</td></tr>`,
+      `<tr><td>${T('Coût par camion, une unité de chaque', 'Cost a van, one unit of each')}</td><td class="r num">${money0(k.budget)}</td><td class="r num">${money0(s.cost)} · ${s.refs} ${T('réf.', 'refs')}</td></tr>`]))}
+    <div class="card stack"><p><strong class="num">≈ ${n0(visits)}</strong> ${T('retours évités par an', 'return visits avoided a year')} · <strong class="num">≈ ${n0(hours)} h</strong> ${T('de technicien', 'of technician time')} · <strong class="num" id="kit-eur">≈ ${money0(k.sites.reduce((a, s) => a + s.hours_year * S.kitRate[s.site], 0))}</strong> ${T('par an, estimation', 'a year, estimated')}</p>
+      <div class="chips">${k.sites.map((s) => `<label class="faint">${h(s.name)}, € / h <input class="kitrate" type="number" min="0" step="1" data-site="${s.site}" value="${S.kitRate[s.site]}" style="width:5em"></label>`).join(' ')}</div>
+      <p class="faint">${T(`Hypothèses : une panne dont la pièce est dans le camion se répare à la première visite ; une unité de chaque pièce ; ${k.hours_per_return} h par retour (8 900 h pour 5 744 retours, trajets de Paris seulement : un minimum) ; l’heure vaut le tarif de main-d’œuvre (grille_tarifaire_2026.md), modifiable. Aucun achat en plus : seul le contenu change.`,
+        `Assumptions: a breakdown whose part is in the van is fixed on the first visit; one unit of each part; ${k.hours_per_return} h a return visit (8,900 h for 5,744 return visits, Paris travel only: a floor); an hour is worth the labour list price (grille_tarifaire_2026.md), editable. Nothing more to buy: only what is loaded changes.`)} ${T('Sources', 'Sources')} : ${h(k.source)}.</p></div>
+    ${k.sites.map((s) => `<details><summary>${h(s.name)} : ${T(`${s.added.length} pièces à ajouter, ${s.removed.length} à retirer`, `${s.added.length} parts to add, ${s.removed.length} to take out`)}</summary>
+      <h3>${T('À ajouter', 'Add')}</h3>${table(head, [parts(s.added)])}<h3>${T('À retirer', 'Take out')}</h3>${table(head, [parts(s.removed)])}</details>`).join('')}</div>`;
 }
 // A doubtful visit: what the technician wrote, what is unclear, and the parts and minutes to correct. Each change recalculates the invoice.
 function reviewVisit(r, v, i) {
@@ -738,6 +763,11 @@ document.addEventListener('click', async (e) => {
 });
 let guessing = 0;
 document.addEventListener('input', async (e) => {
+  if (e.target.matches('.kitrate')) {  // update the euros in place: a re-render would take the focus away
+    S.kitRate[e.target.dataset.site] = Math.max(0, Number(e.target.value) || 0);
+    document.getElementById('kit-eur').textContent = '≈ ' + money0(S.kit.sites.reduce((a, s) => a + s.hours_year * S.kitRate[s.site], 0));
+    return;
+  }
   if (e.target.id === 'text') {
     const f = S.form, had = !!f.text.trim();
     f.text = e.target.value; f.code = null;
