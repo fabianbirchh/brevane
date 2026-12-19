@@ -38,3 +38,11 @@ The second pass in app/balance.py searches combinations of slot exchanges betwee
 Batch planning assumes one unit per waiting job and a frozen inventory across the week. The second pass checks van stock first, then local stores and handoffs before departure. A technician already underway must travel to a pickup. Remote warehouse leads are listed separately after local needs, without implying delivery or including intercity transport. The 17 remaining cases need a manual supply check. Source the parts before confirming any waiting visit. The first-pass score only checks presence in a vehicle and can count a single unit twice.
 
 Run python -m unittest analysis.test_balance analysis.test_dispatch analysis.test_routes and python analysis/dispatch_check.py. To regenerate both views run python -m app.dispatch_demo.
+
+## Office integration
+
+Start the existing app with `python app/server.py`. In Office select Compare. The weekly replay is read-only and separate from the live queue. Each agency can use up to 0%, 2%, 5% or 8% more estimated distance than its short-route plan. For each limit, the server searches combinations of full agency-days from the three strategies. It maximizes returns by the original technician, then minimizes kilometres, then prioritizes specialty. The two agencies share one inventory constraint.
+
+For the jury, select both sites. Switch from 0% to 5% and keep the same customer in view. On PLAN-2026-0011 (row 176), Thomas Huet can return to Café Le Terminus Nord 85 with a proposed part handoff. Across both branches 32 returns become 51 for 88.7 extra estimated km. Compare with the original 68 as well. These figures describe a single week.
+
+GET /api/scenarios builds the comparison once per process from the December export, outside the live API lock. It has no write endpoint. In the static app, scenarios.js provides the Office panel and its actions, with styles in scenarios.css. Changes to live assignments require a separate office decision. Run `python -m unittest analysis.test_scenarios analysis.test_balance analysis.test_dispatch analysis.test_routes`.

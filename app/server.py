@@ -78,9 +78,11 @@ def read_report(rid, text):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body, kind="application/json; charset=utf-8"):
+    def _send(self, status, body, kind="application/json; charset=utf-8", compressed=False):
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
@@ -100,7 +102,12 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/scenarios":
             # The replay uses only the historical export. Never hold the live request lock here.
-            return self._send(200, snapshot())
+            compress = "gzip" in [s.strip() for s in self.headers.get("Accept-Encoding", "").split(",")]
+            try:
+                payload = snapshot(compress)
+            except ValueError as exc:
+                return self._send(422, json.dumps(dict(error=str(exc))).encode())
+            return self._send(200, payload, compressed=compress)
         if url.path.startswith("/api/"):
             return self._api(lambda: get(url.path, parse_qs(url.query)))
         name = "index.html" if url.path == "/" else url.path.lstrip("/")

@@ -1,5 +1,6 @@
 // Frozen replay, kept separate from Office's polling and assignment actions.
 const scenarios = (() => {
+  let controller;
   let data, failed = false, open = false, site = '', mode = 'limit', cap = '5', chosen = null;
   const titles = () => ({
     eco: T('Trajets courts', 'Short routes'),
@@ -10,17 +11,22 @@ const scenarios = (() => {
   const actions = {
     async compare() {
       open = !open;
-      if (!open || data) return;
+      if (!open) { controller?.abort(); return; }
+      if (data) return;
+      const request = controller = new AbortController();
+      const timer = setTimeout(() => request.abort(), 20000);
       failed = false;
       render(true);
       try {
-        const response = await fetch('/api/scenarios');
+        const response = await fetch('/api/scenarios', {signal: request.signal});
         if (!response.ok) throw Error(response.status);
-        data = await response.json();
+        const result = await response.json();
+        if (controller === request) data = result;
       } catch {
+        if (!open || controller !== request) return;
         failed = true;
         open = false;
-      }
+      } finally { clearTimeout(timer); }
     },
     limit(d) { mode = 'limit'; cap = d.cap; },
     policy(d) { mode = d.mode; },

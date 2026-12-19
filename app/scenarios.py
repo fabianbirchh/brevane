@@ -1,4 +1,5 @@
 """Read-only comparison for Office. Never use live requests or alter the saved agenda."""
+import gzip
 import json
 from functools import lru_cache
 from threading import Lock
@@ -6,9 +7,14 @@ from threading import Lock
 _build_lock = Lock()
 
 
-def snapshot():
+def snapshot(compressed=False):
     with _build_lock:
-        return _build()
+        return _compressed() if compressed else _build()
+
+
+@lru_cache(maxsize=1)
+def _compressed():
+    return gzip.compress(_build(), compresslevel=5)
 
 
 @lru_cache(maxsize=1)
