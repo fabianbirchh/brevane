@@ -79,7 +79,7 @@ function learnCase(x) {
 }
 function learnLive(x) {
   return `<article class="card stack"><div class="between"><h3>${h(kindOf(x.kind))} ${h(x.brand)}</h3>${x.forgotten ? `<span class="tag now">${x.failed ? T('Oublié : toujours en panne', 'Forgotten: still broken') : T('Remplacé par la visite de retour', 'Replaced by the return visit')}</span>` : `<span class="faint">${x.back ? `${T('Visite de retour', 'Return visit')}, ` : ''}${h(x.id)}</span>`}</div>
-    <p>${code(x.code)}. ${x.part ? `${T('Pièce utilisée', 'Part used')}: <strong>${partLabel(x.part)}</strong>` : T('Aucune pièce nécessaire.', 'No part needed.')}</p>
+    <p>${code(x.code)}. ${x.parts.length ? `${x.parts.length > 1 ? T('Pièces utilisées', 'Parts used') : T('Pièce utilisée', 'Part used')}: <strong>${x.parts.map(partLabel).join(', ')}</strong>` : T('Aucune pièce nécessaire.', 'No part needed.')}</p>
     <ul class="reasons">${x.learned.map((l) => `<li><b class="w">${pct1(l.before)} → ${pct1(l.after)}</b> ${h(partName(nameOf(l.ref)))}</li>`).join('')}</ul></article>`;
 }
 

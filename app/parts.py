@@ -15,12 +15,13 @@ class PartsModel:
         self.strength = strength  # visits a narrow level needs before it outweighs the broader one
         self.used = [defaultdict(Counter) for _ in range(3)]
         self.seen = [Counter() for _ in range(3)]
+        self.needed = [Counter() for _ in range(3)]  # breakdowns that needed some part: one each, even if they used several
 
     def __deepcopy__(self, memo):
         from copy import deepcopy
         clone = type(self)(self.strength)
         with self._lock:
-            for field in ("seen", "used", "_confirmed"):
+            for field in ("seen", "needed", "used", "_confirmed"):
                 setattr(clone, field, deepcopy(getattr(self, field), memo))
         return clone
 
@@ -28,15 +29,28 @@ class PartsModel:
     def _levels(symptom, kind, brand):
         return (symptom, kind, brand), (symptom, brand), (brand,)
 
-    def learn(self, symptom, kind, brand, part):
-        """Add one finished breakdown. `part` is None when no part was needed."""
-        with self._lock:
-            self._record(symptom, kind, brand, (part,) if part else ())
+    def learn(self, symptom, kind, brand, *parts):
+        """Add one finished breakdown with every part it needed. None, or nothing, when it needed no part."""
+        self._record(symptom, kind, brand, {p for p in parts if p})
 
-    def _record(self, symptom, kind, brand, parts):
-        for level, key in enumerate(self._levels(symptom, kind, brand)):
-            self.seen[level][key] += 1
-            self.used[level][key].update(parts)
+    def forget(self, symptom, kind, brand, *parts):
+        """Take back one breakdown added with learn(), as if it had never been there."""
+        self._record(symptom, kind, brand, {p for p in parts if p}, -1)
+
+    def _record(self, symptom, kind, brand, parts, n=1):
+        with self._lock:
+            for level, key in enumerate(self._levels(symptom, kind, brand)):
+                self._count(self.seen[level], key, n)
+                if parts:
+                    self._count(self.needed[level], key, n)
+                for part in parts:
+                    self._count(self.used[level][key], part, n)
+
+    @staticmethod
+    def _count(counts, item, n):
+        counts[item] += n
+        if counts[item] <= 0:
+            del counts[item]
 
     def confirm(self, visit_id, symptom, kind, brand, parts):
         """One confirmed breakdown, counting each reference once. Retries are local to this instance."""
@@ -56,15 +70,6 @@ class PartsModel:
             self._confirmed[visit_id] = case
             return dict(applied=True, before=before, after=self.suggest(symptom, kind, brand))
 
-    def forget(self, symptom, kind, brand, part):
-        """Take back one breakdown added with learn(), as if it had never been there."""
-        with self._lock:
-            for level, key in enumerate(self._levels(symptom, kind, brand)):
-                for counts, item in [(self.seen[level], key)] + ([(self.used[level][key], part)] if part else []):
-                    counts[item] -= 1
-                    if counts[item] <= 0:
-                        del counts[item]
-
     def suggest(self, symptom, kind, brand, top=3):
         """Most likely parts as (reference, share of similar past breakdowns that needed it)."""
         with self._lock:
@@ -81,6 +86,14 @@ class PartsModel:
             scored.append((part, p))
         return sorted(scored, key=lambda x: (-x[1], x[0]))[:top]
 
+    def no_part(self, symptom, kind, brand):
+        """Share of similar past breakdowns that needed no part. Not one minus the odds: a breakdown with two parts is in both."""
+        p = 0.0
+        with self._lock:
+            for level, key in reversed(list(enumerate(self._levels(symptom, kind, brand)))):  # from broad to narrow, as in suggest()
+                p = (self.needed[level][key] + self.strength * p) / (self.seen[level][key] + self.strength)
+        return 1 - p
+
     def trust(self, symptom, kind, brand):
         """How far to trust the three suggestions: (level, similar past breakdowns that needed a part).
 
@@ -89,6 +102,6 @@ class PartsModel:
         The two cuts are the quarters of the exams of June 2025 to May 2026.
         """
         odds = [p for _, p in self.suggest(symptom, kind, brand, 999)]
-        cases = sum(self.used[0][(symptom, kind, brand)].values())
+        cases = self.needed[0][(symptom, kind, brand)]
         score = sum(odds[:3]) / sum(odds) * cases / (cases + 5) if odds else 0
         return "high" if score >= 0.67 else "medium" if score >= 0.46 else "low", cases

@@ -43,6 +43,7 @@ def _case(source, vid, on, machine, text, code, outcome, report):
     m = B.machines.get(machine)
     if not m or not on:
         return None
+    # No report in data/ names more than one part, so the exam has one answer
     part = next((sys.intern(p) for p in B.PART_REF.findall(report.upper()) if p in B.catalogue), None)
     return Case(f"{on:%Y-%m}", vid, source, sys.intern(text), m["type"], m["marque"], code if code not in ("", "AUTRE") else None, part,
                 part is not None and outcome == "piece_a_commander")
@@ -157,9 +158,9 @@ def start():
 
 
 def view(requests):
-    """The replay so far, and what the live models have learned from visits closed in the app, or forgotten when the repair failed or a return visit used another part."""
+    """The replay so far, and what the live models have learned from visits closed in the app, or forgotten when the repair failed or a return visit used other parts."""
     live = [dict(id=r["id"], site=r["site"], kind=B.machines[r["machine"]]["type"], brand=B.machines[r["machine"]]["marque"], code=r["code"],
-                 part=v["used"][0]["ref"] if v["used"] else None, learned=v["forgotten"] if v["learned"] is None else v["learned"], forgotten=v["learned"] is None, failed=v.get("failed", False), back=v["kind"] == "revisite")
+                 parts=list(dict.fromkeys(p["ref"] for p in v["used"])), learned=v["forgotten"] if v["learned"] is None else v["learned"], forgotten=v["learned"] is None, failed=v.get("failed", False), back=v["kind"] == "revisite")
             for r in requests.values() for v in r["visits"] if v["learned"] or (v["learned"] is None and v.get("forgotten"))]
     done = list(months)
     trust = [dict(level=level, before=record(level, done[:-6]), last=record(level, done[-6:])) for level in LEVELS]
