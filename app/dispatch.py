@@ -199,7 +199,7 @@ class Dispatcher:
                 peers = {t for t in self.techs if self.van[t].get(ref, 0) > 0}
             if warehouse:
                 places.append((DEPOT[site], None))
-            for peer, data in self.techs.items():
+            for peer, data in (() if request.get("local_only") else self.techs.items()):
                 if (peer == tech or data["site"] != site or peer not in peers
                         or self.roster.get((peer, on.isoformat())) != "travail"):
                     continue
@@ -256,7 +256,7 @@ class Dispatcher:
                         break
         return sorted(moves, key=lambda o: -o["score"])[:top] or direct[:top]
 
-    def candidates(self, request, days, top=3, now=None):
+    def candidates(self, request, days, top=3, now=None, all_slots=False):
         """Up to `top` proposals (technician, day, slot) for one request, best first, each with its reasons.
 
         request: site, client, machine, priority, requested (datetime), plan, parts [(ref, probability)],
@@ -282,6 +282,8 @@ class Dispatcher:
                         continue
                     options.append(self._score(t, on, slot, request, needs_cold, kind, end))
         options.sort(key=lambda o: (not o["on_time"], -o["score"]))
+        if all_slots:
+            return options
         best, seen = [], set()
         for o in options:  # one proposal per technician
             if o["tech"] not in seen:

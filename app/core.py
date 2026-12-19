@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from analysis import brevane as B  # noqa: E402
 from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
+from app.live import Live
 from app.parts import PartsModel  # noqa: E402
 from app.symptoms import SymptomClassifier, words  # noqa: E402
 
@@ -37,7 +38,6 @@ for r in B.table("crm/clients_lyon_ebp.csv"):
 machines_of = defaultdict(list)
 for m in B.machines.values():
     machines_of[m["client_ref"]].append(m["equipement_id"])
-warehouse = {r["ref"]: {"PARIS": int(r["stock_gennevilliers"]), "LYON": int(r["stock_venissieux"])} for r in B.table("stock/stock_magasins.csv")}
 dispatcher = Dispatcher(schedule=True)
 
 # --- The two models, trained on every finished breakdown on a known machine
@@ -86,25 +86,31 @@ def _seed():
 
 
 _seed()
+live = Live(sys.modules[__name__])
 
 
 # --- Parts
-def where(ref, site, tech=None):
+def where(ref, site, tech=None, request=None):
     """Every place inside the company that holds this part, nearest first."""
+    taken = live.stock(request, seeded=False)
+
+    def available(t):
+        return dispatcher.van[t].get(ref, 0) - taken[t, ref]
+
     places = []
-    if tech and dispatcher.van[tech].get(ref, 0) > 0:
-        places.append(dict(place="van", qty=dispatcher.van[tech][ref]))
-    if warehouse.get(ref, {}).get(site, 0) > 0:
-        places.append(dict(place="warehouse", qty=warehouse[ref][site]))
-    others = [t for t, van in dispatcher.van.items() if t != tech and van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == site]
+    if tech and available(tech) > 0:
+        places.append(dict(place="van", qty=available(tech)))
+    if dispatcher.stock[site].get(ref, 0) > taken[site, ref]:
+        places.append(dict(place="warehouse", qty=dispatcher.stock[site].get(ref, 0) - taken[site, ref]))
+    others = [t for t, van in dispatcher.van.items() if t != tech and available(t) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == site]
     if others:
-        places.append(dict(place="colleague", qty=sum(dispatcher.van[t][ref] for t in others), vans=len(others), who=[dispatcher.techs[t]["name"] for t in others[:3]]))
+        places.append(dict(place="colleague", qty=sum(available(t) for t in others), vans=len(others), who=[dispatcher.techs[t]["name"] for t in others[:3]]))
     other = "LYON" if site == "PARIS" else "PARIS"
-    if warehouse.get(ref, {}).get(other, 0) > 0:
-        places.append(dict(place="other_site", qty=warehouse[ref][other]))
-    far = [t for t, van in dispatcher.van.items() if van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == other]
+    if dispatcher.stock[other].get(ref, 0) > taken[other, ref]:
+        places.append(dict(place="other_site", qty=dispatcher.stock[other].get(ref, 0) - taken[other, ref]))
+    far = [t for t in dispatcher.van if available(t) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == other]
     if far:
-        places.append(dict(place="other_site_van", qty=sum(dispatcher.van[t][ref] for t in far)))
+        places.append(dict(place="other_site_van", qty=sum(available(t) for t in far)))
     return places
 
 
@@ -174,10 +180,7 @@ def _for_dispatch(req):
 
 
 def proposals(req):
-    days = [d for d in DAYS if not req["days"] or d in req["days"]]
-    return [dict(tech=c["tech"], name=c["name"], level=dispatcher.techs[c["tech"]]["level"], day=c["day"].isoformat(), slot=c["slot"],
-                 score=round(c["score"]), km=None if c["km"] is None else round(c["km"]), on_time=c["on_time"], reasons=c["reasons"])
-            for c in dispatcher.candidates(_for_dispatch(req), days, top=3, now=NOW)]
+    return live.choices(req)
 
 
 def view(req, full=False):
@@ -185,13 +188,14 @@ def view(req, full=False):
     limit, promise = promised(req["requested"], req["plan"], req["priority"])
     tech = dispatcher.techs.get(req["tech"]) if req["tech"] else None
     out = dict(
+        received_ref=req.get("received_ref"), hold=req.get("hold"), delay=req.get("delay", 0), automatic=req.get("automatic", False),
         id=req["id"], site=req["site"], kind=req["kind"], priority=req["priority"], status=req["status"], plan=req["plan"], code=req["code"],
         text=req["text"], customer=customers.get(req["client"], dict(ref=req["client"], name=req["client"])),
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
         deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"],
-        parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
+        parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"], req)) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
     return out
@@ -214,7 +218,7 @@ def understand(machine, text):
 def customer_view(ref):
     c = customers[ref]
     mine = []
-    busy = {r["machine"]: r["id"] for r in requests.values() if r["client"] == ref and r["status"] not in ("invoiced", "paid")}
+    busy = {r["machine"]: r["id"] for r in requests.values() if r["client"] == ref and r["status"] not in ("invoiced", "paid", "cancelled")}
     for mid in machines_of[ref]:
         m = B.machines[mid]
         plan = B.coverage(ref, mid, NOW.date())
@@ -224,7 +228,7 @@ def customer_view(ref):
             promise[priority] = dict(by=by.isoformat(), label=label)
         mine.append(dict(id=mid, type=m["type"], brand=m["marque"], model=m["modele"], where=m["localisation"], plan=plan, open=busy.get(mid),
                          terms=terms(c["site"], plan), promise=promise, codes=[k for k, _ in codes_of[m["type"]].most_common()]))
-    return dict(customer=c, machines=mine, requests=[view(r) for r in requests.values() if r["client"] == ref])
+    return dict(customer=c, machines=mine, requests=[view(r) for r in requests.values() if r["client"] == ref and r["status"] != "cancelled"])
 
 
 def examples():
@@ -262,14 +266,14 @@ def office():
     for r in waiting:
         r["deadline_"], _ = promised(r["requested"], r["plan"], r["priority"])
     queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
-    live = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part")]
+    active = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part", "cancelled")]
     today = [r for r in requests.values() if r["day"] == NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
     owed = [r for r in requests.values() if r["status"] == "invoiced"]
     counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
                   owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
     order = dict(on_the_way=0, on_site=1, assigned=2)
     today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
-    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts, today=[brief(r) for r in today],
+    return dict(dispatch=live.office(), queue=[view(r, full=True) for r in queue], live=[view(r) for r in active], counts=counts, today=[brief(r) for r in today],
                 billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY,
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
 
@@ -311,6 +315,10 @@ def awaited():
     for r in stuck:
         v = view(r)
         v["found"] = None
+        if r.get("hold"):
+            v["found"] = dict(place="van" if r["hold"]["owner"] == r["tech"] else "warehouse", qty=1)
+            out.append(v)
+            continue
         for w in where(r["need"], r["site"], r["tech"]):
             key = (w["place"], r["need"], r["site"], r["tech"] if w["place"] == "van" else "")
             if taken[key] < w["qty"]:
@@ -324,6 +332,11 @@ def awaited():
 # --- What each person does
 def create(client, machine, code, text, priority, days, slots, by="customer"):
     m = B.machines[machine]
+    if (m["client_ref"] != client or priority not in ("P1", "P2", "P3") or
+            any(s not in SLOTS for s in slots) or any(date.fromisoformat(d) not in DAYS for d in days)):
+        raise ValueError("Invalid request")
+    if code and code not in classifier.count:
+        raise ValueError("Unknown fault code")
     if not code:
         code = understand(machine, text)  # None when the words are unknown: the office reads the text
     _counter[0] += 1
@@ -333,23 +346,27 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
                visits=[], eta=None, works=None, loaded=[])
     requests[req["id"]] = req
     _note(by, "created", req, code=code, priority=priority)
+    live.try_auto(req)
     return req
 
 
-def assign(req, tech, day, slot):
-    on = date.fromisoformat(day)
-    dispatcher.book(tech, on, slot, dict(id=req["id"], client=req["client"], label=customers[req["client"]]["name"], source="app"))
-    req.update(tech=tech, day=on, slot=slot, status="assigned", eta=None)
-    _note("office", "assigned", req, tech=dispatcher.techs[tech]["name"], day=day, slot=slot)
+def assign(req, tech, day, slot, replace=False, expected=None, consent=None):
+    live.assign(req, tech, day, slot, replace, expected, consent=consent)
 
 
 def load(req, ref):
+    if req["status"] != "assigned":
+        raise ValueError("Visit is no longer assigned")
     if ref in B.catalogue and ref not in req["loaded"]:
         req["loaded"].append(ref)
         _note("technician", "loaded", req, part=ref)
 
 
-def travel(req, action, minutes=USUAL_TRIP_MIN):
+def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
+    if (tech and tech != req["tech"]) or {"leave": "assigned", "arrive": "on_the_way"}.get(action) != req["status"]:
+        raise ValueError("Status or technician changed")
+    if action == "leave" and req in live.conflicts():
+        raise ValueError("Delay under review")
     if action == "leave":
         req.update(status="on_the_way", eta=NOW + timedelta(minutes=int(minutes)))
         _note("technician", "on_the_way", req, minutes=int(minutes))
@@ -360,19 +377,24 @@ def travel(req, action, minutes=USUAL_TRIP_MIN):
 
 def close(req, outcome, used, minutes):
     """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
+    if req["status"] != "on_site" or not math.isfinite(float(minutes)):
+        raise ValueError("Visit is not on site")
     m = B.machines.get(req["machine"])
     used = [(ref, float(qty)) for ref, qty in used]
+    if any(not isinstance(ref, str) or not ref.strip() or not math.isfinite(qty) or qty <= 0 for ref, qty in used):
+        raise ValueError("Invalid part or quantity")
     first = used[0][0] if used else None
     learned = None
     if m and req["kind"] == "depannage" and req["code"]:  # without a known symptom there is nothing sound to learn
-        before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-        parts_model.learn(req["code"], m["type"], m["marque"], first)
-        after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
+        update = parts_model.confirm((req["id"], len(req["visits"])), req["code"], m["type"], m["marque"],
+                                     [ref for ref, qty in used if qty > 0])
+        before, after = dict(update["before"] or []), dict(update["after"])
         learned = [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
     fixed = outcome == "resolu"
     bill = invoice(req["site"], req["kind"], req["plan"], int(minutes), used if fixed else [])
     req["visits"].append(dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
                               used=[dict(ref=ref, qty=qty) for ref, qty in used], invoice=bill, learned=learned))
+    live.finish(req, used, fixed)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
     if fixed:
@@ -383,6 +405,8 @@ def close(req, outcome, used, minutes):
 
 
 def confirm(req, works):
+    if req["status"] != "done":
+        raise ValueError("Visit is not awaiting confirmation")
     req["works"] = bool(works)
     if works:
         req["status"] = "invoiced"

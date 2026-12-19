@@ -253,7 +253,7 @@ function customerCard(r) {
   const bell = !['received', 'assigned', 'waiting_part'].includes(r.status) || !('Notification' in window) ? ''
     : Notification.permission === 'granted' ? `<p class="faint">${T('Vous serez prévenu sur cet appareil.', 'You will be notified on this device.')}</p>`
     : Notification.permission === 'default' ? `<button class="link" data-act="notify">${T('Me prévenir sur cet appareil quand le technicien part', 'Notify me on this device when the technician leaves')}</button>` : '';
-  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${track(r)}${body}${bell}</article>`;
+  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${track(r)}${body}${bell}${liveDispatch.cancel(r)}</article>`;
 }
 // Tell the customer on their device when their visit moves on, if they asked for it.
 function announce(r) {
@@ -283,6 +283,7 @@ function viewOffice() {
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), T('où les prendre', 'where to take them'))}
       ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), `${money(Math.round(o.late.total)).replace(/[.,]00/, '')} ${T('en retard', 'overdue')}`)}
     </div>
+    ${liveDispatch.panel(o.dispatch)}
     ${scenarios.panel()}
     ${body}
     <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
@@ -346,9 +347,11 @@ function detail(r) {
       <span class="tag">${T('À visiter avant ', 'Visit before ')}${dayName(r.deadline)}, ${hour(r.deadline)}</span></div>
     <div class="card stack"><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${parts(r)}</div>
     <div><h2>${T('Qui envoyer', 'Who to send')}</h2><p class="hint">${T('Trois propositions, la meilleure d’abord. Vous décidez.', 'Three proposals, best first. You decide.')}</p></div>
+    ${liveDispatch.delivery(r)}
     ${(r.proposals || []).map((p, i) => `<div class="card ${i ? '' : 'best'}"><div class="between"><div><h3>${h(p.name)} <span class="faint">${T(...(LEVEL[p.level] || [p.level, p.level]))}</span></h3>
         <p class="soft">${dayName(p.day)}, ${slot(p.slot)}</p></div>
-        <button class="btn ${i ? 'ghost' : ''}" data-act="assign" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>
+        <button class="btn ${i ? 'ghost' : ''}" data-act="assign" data-move="${h(p.move?.id)}" data-owner="${h(p.hold?.owner)}" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>
+        ${liveDispatch.tags(p)}
         <ul class="reasons why">${p.reasons.filter((x) => x[0]).map((x) => `<li class="${x[0] > 0 ? '' : 'minus'}" title="${x[0] > 0 ? '+' : ''}${x[0]} points">${h(reason(x[1]))}</li>`).join('')}</ul></div>`).join('')
       || `<div class="empty">${T('Aucun technicien libre sur ces créneaux.', 'No technician is free in these slots.')}</div>`}
   </section>`;
@@ -356,12 +359,15 @@ function detail(r) {
 function logLine(l) {
   const who = { customer: T('Le client', 'The customer'), office: T('Le bureau', 'The office'), technician: T('Le technicien', 'The technician'), ai: T('L’IA', 'The AI') }[l.who];
   const what = {
+    cancelled: T('annule la demande','cancels the request'), received_part: T('livraison','delivery')+' '+h(l.part),
+    rescheduled: T('reporte la visite','reschedules the visit')+' '+h(l.day)+' '+h(l.slot),
+    delay: T('signale un retard de ', 'reports an overrun of ') + l.minutes + ' min', reassigned: T('remplace par ', 'reassigns to ') + h(l.tech),
     created: T('a envoyé une demande', 'sent a request'), assigned: T('a envoyé ', 'sent ') + h(l.tech || ''), loaded: T('a chargé ', 'loaded ') + h(l.part || ''),
     on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'),
     closed: T('a clos la visite', 'closed the visit') + (l.total != null ? ` (${money(l.total)})` : ''), confirmed: T('confirme que ça marche', 'confirms it works'),
     still_broken: T('dit que c’est toujours en panne', 'says it is still broken'), approved: T('a validé la facture', 'approved the invoice'), paid: T('a marqué la facture payée', 'marked the invoice paid'),
   }[l.action] || l.action;
-  return `<div><strong>${who}</strong> ${what}, ${h(l.customer)}</div>`;
+  return `<div><strong>${who}</strong> ${l.automatic ? '[Auto]' : ''} ${what}, ${h(l.customer)}</div>`;
 }
 
 // --- Technician
@@ -411,12 +417,13 @@ function visitCard(r) {
   } else if (S.closing && S.closing.id === r.id) act = closingForm(r);
   else if (r.status === 'assigned') act = `<button class="btn big" data-act="leaving" data-id="${r.id}">${T('En route', 'On my way')}</button>`;
   else if (r.status === 'on_the_way') act = `<p class="soft center">${T('Le client attend votre arrivée vers ', 'The customer expects you at about ')}<strong>${hour(r.eta)}</strong></p><button class="btn big" data-act="arrive" data-id="${r.id}">${T('Je suis arrivé', 'I have arrived')}</button>`;
-  else if (r.status === 'on_site') act = `<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
+  else if (r.status === 'on_site') act = `${liveDispatch.delay(r)}<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
   return `<article class="card stack"${fresh(r)}>
     <div class="between"><strong class="num">${slot(r.slot)}</strong><span>${prioTag(r.priority)} <span class="tag">${T(...(KIND[r.kind] || KIND.depannage))}</span></span></div>
     <div><h3>${h(c.name)}</h3><a class="faint" href="${map}" target="_blank" rel="noopener">${h(addr)}</a></div>
     <div><p>${machine(r.machine)}</p><p class="soft">${symptom(r)}</p>${said(r)}</div>
     ${track(r)}
+    ${liveDispatch.stock(r)}
     ${r.kind !== 'preventive' && !(S.closing && S.closing.id === r.id) ? parts(r, r.status === 'assigned') : ''}
     ${act}</article>`;
 }
@@ -513,7 +520,15 @@ function go(role) {
   return refresh(true).finally(() => progress(false));
 }
 const toggle = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
-const post = (id, action, body) => api(`/api/requests/${id}/${action}`, body || {});
+const post = async (id, action, body) => {
+  const result = await api(`/api/requests/${id}/${action}`, body || {});
+  if (result.error) {
+    window.alert(T('Visite modifiee. Verifiez le planning.', 'Visit changed. Check the latest schedule.'));
+    await refresh(true);
+    throw new Error(result.error);
+  }
+  return result;
+};
 
 const ACTIONS = {
   enter: (d) => { S.customer = d.ref; S.form = newForm(); },
@@ -532,14 +547,14 @@ const ACTIONS = {
   tab: (d) => { S.tab = d.tab; },
   site: (d) => { S.vsite = d.site || null; },
   approve: (d) => post(d.id, 'invoice'),
-  assign: (d) => post(d.id, 'assign', { tech: d.tech, day: d.day, slot: d.slot }),
+  ...liveDispatch.actions,
   paid: (d) => post(d.id, 'paid'),
   open: (d) => { S.open = d.id; S.leaving = S.closing = null; },
   take: (d) => post(d.id, 'parts', { ref: d.ref }),
   leaving: (d) => { S.leaving = { id: d.id, minutes: S.meta.usual_trip }; },
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
-  go: async (d) => { await post(d.id, 'travel', { action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
-  arrive: (d) => post(d.id, 'travel', { action: 'arrive' }),
+  go: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
+  arrive: (d) => post(d.id, 'travel', { tech: S.tech, action: 'arrive' }),
   closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
   read: async (d) => {
     const f = S.closing;
@@ -559,7 +574,7 @@ const ACTIONS = {
   dismiss: () => { S.result = null; },
 };
 
-const NET = new Set(['send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve']);  // these talk to the server
+const NET = new Set(['liveCap', 'availability', 'cancelVisit', 'receive', 'dispatchMode', 'delay', 'send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve']);  // these talk to the server
 const NAV = new Set(['enter', 'leave']);
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-home]')) { e.preventDefault(); S.customer = S.mine = null; return go('customer'); }

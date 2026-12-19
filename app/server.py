@@ -13,6 +13,9 @@ from urllib.parse import parse_qs, urlparse
 import core
 import report
 from app.scenarios import snapshot
+from app.live_state import State
+
+state = None
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
@@ -37,6 +40,24 @@ def get(path, query):
 
 
 def post(path, body):
+    result = _change(path, body)
+    if state is not None and path not in ("/api/understand", "/api/dispatch"):
+        state.save()
+    return result
+
+
+def _change(path, body):
+    if path == "/api/availability":
+        core.live.availability(body["tech"], body["day"], body["absent"] is True)
+        return dict(ok=True)
+    if path == "/api/dispatch":
+        if "cap" in body:
+            if body["cap"] not in (0, 2, 5, 8, None):
+                raise ValueError("Invalid margin")
+            core.live.cap = body["cap"]
+        if "auto" in body:
+            core.live.auto = body["auto"] is True
+        return dict(auto=core.live.auto)
     if path == "/api/requests":
         req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
                           body.get("days", []), body.get("slots", []), body.get("by", "customer"))
@@ -48,11 +69,19 @@ def post(path, body):
         raise KeyError(path)
     req, action = core.requests[m[1]], m[2]
     if action == "assign":
-        core.assign(req, body["tech"], body["day"], body["slot"])
+        core.assign(req, body["tech"], body["day"], body["slot"], body.get("replace") is True, body.get("owner"), body.get("consent"))
+    elif action == "cancel":
+        core.live.cancel(req)
+    elif action == "receive":
+        core.live.receive(req, body["ref"])
+    elif action == "delay":
+        if body.get("tech") != req["tech"]:
+            raise ValueError("Technician changed")
+        core.live.delay(req, body["minutes"])
     elif action == "parts":
         core.load(req, body["ref"])
     elif action == "travel":
-        core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN))
+        core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN), body.get("tech"))
     elif action == "close":
         core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"])
     elif action == "confirm":
@@ -131,6 +160,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
+    state.restore()
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("SITOT_HOST", "0.0.0.0"), port), Handler).serve_forever()
