@@ -111,15 +111,32 @@ One week (1–5 December), 190 visits, straight-line distance, both sites. Sourc
 
 Quote the continuity plan: **about a third fewer kilometres while the same technician still returns in 59 of 88 cases.** The −29% plan sends a stranger to the machine in most returns, which works against first-time fixes.
 
-No euro figure here. The data has no cost per kilometre, and recorded travel minutes do not change with distance, so we cannot turn kilometres into minutes or money without inventing a number. It is one week, not a year.
+The data has no cost per kilometre, and recorded travel minutes do not change with distance, so we do not turn kilometres into minutes. For the slides we price them with a public rate, the French tax mileage scale (see E). It is one week, repeated all year: an assumption.
 
 ### D. Cash, once
 
 €570,052 of visit invoices are overdue on 1 December, and 41.9% were never chased. This is cash brought forward one time, not a yearly gain. Never add it to A or B.
 
+### E. The total on the slides: €336k a year
+
+The slides add three ceilings. `python3 analysis/pitch_figures.py` recalculates them into [pitch-figures.md](pitch-figures.md).
+
+```
+Work done and never invoiced                 €203,001   (A, before overcharges and licence)
++ Technician time                            €106,294   (1,474 return trips avoided × 47.8 min of travel,
+                                                         at €92 an hour in Paris and €86 in Lyon)
++ Road                                        €27,151   (1,222.8 km saved in the week × 52 × €0.427 per km,
+                                                         French tax mileage scale, 5 CV above 20,000 km)
+= Total a year, at most                      €336,446
+```
+
+Why this holds where the old "about €200k" did not: only the travel of the avoided trip is priced (1,174 hours), not the repair, which still has to be done. The 47.8 minutes are the average travel of 4,352 return visits in Paris; Lyon records none, so we use the same. The rate per kilometre is a public scale, not Brévane data, and the week is repeated 52 times: both are assumptions, written on the slide.
+
+Net of the Lyon overcharges (€47,697) and the licence (€29,016) it is €259,733. The slides do not show our price.
+
 ### What must never be added together
 
-A is a yearly result. B is mostly hours. C is kilometres on one week. D is one-off cash. A saved trip counted in B must not be counted again in C.
+D is one-off cash: never add it to anything. A saved trip counted in "Technician time" also removes a few kilometres from "Road": the overlap is small, say so if asked. Never add the 2,300 hours of B at €92: that prices repair time.
 
 ## 6. Where the saving takes Brévane
 
@@ -142,14 +159,24 @@ Each step pays for the next and none needs hiring or more than €10,000. Dates 
 
 On the €1M: quotes sent within two days are accepted more often (42.2% against 26.1% after eleven days). We recomputed the gap for extensions (€315,021) and installations (€611,236) and got the same figures. But it is a correlation, the tool is not built, and the table leaves €4,529 of headroom. At a 35% margin it gives €895,442. Say **"today's product is worth about €140k a year; the road to €1M goes through quotes, and that part is a plan"**. Do not say Sitôt delivers €1M.
 
+### On the slides: recover, reinvest, grow
+
+| When | What | Number |
+|---|---|---|
+| 2027 · Recover | Every job invoiced, no wasted trips, real cash to show the court | €336k a year, at most |
+| 2028 · Reinvest | The right part in every van, paid from savings | €168,276 of van stock, needs the court's approval |
+| 2029 · Grow | Quotes answered in 48 hours | The board's €1M: a plan, it needs €873k from a tool not built yet |
+
 ## 7. Three minutes
 
 | Time | What | Number on screen |
 |---|---|---|
 | 0:00–0:30 | The problem: three people, three versions of the same breakdown | €203k never invoiced · 68% fixed first time |
 | 0:30–1:45 | Live demo: customer reports, office sends the technician with the part, technician dictates, invoice appears | 95% type of part · 71% exact reference |
-| 1:45–2:30 | The money, formula A on one slide, then hours | €126k a year net · up to 2,300 hours · a third fewer km |
-| 2:30–3:00 | The offer to the CEO | €4,900 pilot, paid only if it recovers it · €39 per technician |
+| 1:45–2:30 | The money, total E on one slide, then the plan | €203k + €106k + €27k = €336k a year · the road to €1M |
+| 2:30–3:00 | The close | 90 days in Lyon, Brévane pays only if it works. The price is not on the slides: have €4,900 and €39 per technician ready for questions |
+
+The slides are at https://sitot.onrender.com/slides.html (`app/static/slides.html`). Arrow keys to move, F for full screen, N for the script and a timer.
 
 ## 8. Questions to expect
 
@@ -160,12 +187,13 @@ On the €1M: quotes sent within two days are accepted more often (42.2% against
 | "So you avoid 71% of second visits?" | No. At most 37%, because the part must also be in stock. That is why the app also looks in vans and at the other site. |
 | "Paris has an app and still loses money." | Yes, €48,704. That is why we price on results: the pilot fee is due only if the unbilled work is recovered. |
 | "Where is the €1M?" | Not in today's product. €142k a year is. The rest depends on faster quotes, which is a plan with its assumptions written down. |
-| "Is the route saving real?" | It is one week, in straight-line kilometres. We do not convert it into minutes or euros. |
+| "Is the route saving real?" | It is one week, in straight-line kilometres. The €27k uses the French tax mileage scale and repeats that week all year. |
+| "Where does €336k come from?" | Three ceilings: €203k of work never invoiced, €106k of travel on return trips that disappear, at Brévane's own hourly rate, and €27k of kilometres. `analysis/pitch_figures.py` recalculates it. |
 
 ## 9. Do not say
 
-- "95% accuracy" on its own.
+- "95% accuracy" on its own. The slide shows 95% as "the right type of part, in three suggestions", with the exact reference (71%) in the footnote: say the 71% aloud if asked.
 - That the model diagnoses, or that it beats neural networks or Claude.
-- "€200k from return visits", or any sum of A, B, C and D.
-- "29% less travel time". It is kilometres, estimated, on one week.
+- "€200k from return visits" (2,300 hours × €92). The only total we quote is E, €336k, as a ceiling.
+- "29% less travel time". It is kilometres, estimated, on one week. In euros it is €27k, at a public rate per kilometre and with the week repeated all year.
 - That Sitôt delivers €1M, or fixes the debt (visit invoices are 89% of overdue invoices but 29% of the money).

@@ -9,6 +9,7 @@
 | **Team** | WorkHardPartyHarder: Fabian and Pau |
 | **Live app** | https://sitot.onrender.com |
 | **Demo** | Pending |
+| **Pitch slides** | https://sitot.onrender.com/slides.html ([source](app/static/slides.html)) |
 | **AI orchestration chart** | [How we built it with AI](#how-we-built-it-with-ai) |
 
 <p align="center">
@@ -146,6 +147,19 @@ Not everything will be caught: Paris already has an app and still loses €48,70
 
 Hours matter more than their price here: Brévane cannot hire, and the repair still has to be done, so we do not turn the 2,300 hours into euros. The lines above must not be added up.
 
+### The total on the slides: €336k a year
+
+The [pitch slides](https://sitot.onrender.com/slides.html) add three ceilings that overlap very little. `python3 analysis/pitch_figures.py` recalculates them and writes [pitch-figures.md](docs/pitch-figures.md).
+
+| What | A year | How it is calculated |
+|---|---|---|
+| Work done and never invoiced | €203,001 | Same line as above, before the overcharges and the licence |
+| Technician time | €106,294 | 1,474 return trips avoided × 47.8 minutes, the average travel Paris records for a return visit, at €92 an hour in Paris and €86 in Lyon |
+| Road | €27,151 | 1,223 km saved in the replayed week × 52 × €0.427 per km, the French tax mileage scale |
+| **Total, at most** | **€336,446** | All unbilled work caught, every freed hour sold, the week repeated all year |
+
+Only the travel of the avoided trips is priced (1,174 hours), not the 2,300 hours of whole return visits. A trip that disappears also removes a few kilometres from the route plan, so the last two lines overlap slightly.
+
 ## Which part will be missing?
 
 **From one sentence by the customer and the machine it is about, our own model suggests the right type of part 95% of the time, and the exact reference 71%.**
@@ -217,6 +231,7 @@ python3 -m unittest discover -s tests      # the app
 python3 -m unittest discover -s analysis   # dispatch, routes and van kit
 
 python3 analysis/figures.py          # the case
+python3 analysis/pitch_figures.py    # the €336k total on the pitch slides
 python3 analysis/evidence.py         # the tests behind the plan
 python3 analysis/model_card.py       # every test of the parts model
 python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
