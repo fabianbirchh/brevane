@@ -79,8 +79,10 @@ const LEVEL = { senior: ['senior', 'senior'], 'confirmé': ['confirmé', 'experi
 // The planner writes its reasons in English; this says them in the language of the screen.
 function reason(t) {
   let m;
-  if ((m = t.match(/^arrives before the (.+?) promise/))) return T(`Arrive dans le délai promis de ${m[1]}`, `Arrives within the promised ${m[1]}`);
-  if ((m = t.match(/^late for the (.+?) promise/))) return T(`Arrive après le délai promis de ${m[1]}`, `Arrives later than the promised ${m[1]}`);
+  if (/^arrives before the customer's choice/.test(t)) return T('Arrive au moment choisi par le client', 'Arrives when the customer asked');
+  if ((m = t.match(/^arrives before the (.+?) promise/))) return T(`Arrive dans le délai promis de ${m[1]}`, `Arrives within the promised time (${m[1]})`);
+  if (/^late for the customer's choice/.test(t)) return T('Arrive après le moment choisi par le client', 'Arrives later than the customer asked');
+  if ((m = t.match(/^late for the (.+?) promise/))) return T(`Arrive après le délai promis de ${m[1]}`, `Arrives later than the promised time (${m[1]})`);
   if ((m = t.match(/^has (.+) in the van$/))) {
     const names = m[1].replace(/([A-Z]+-[A-Z]+-\d+) \(\d+%\)/g, (_, ref) => partName((S.meta.catalogue.find((p) => p.ref === ref) || {}).name || ref));
     return T(`A déjà une pièce probable dans son camion : ${names}`, `Already carries a likely part: ${names}`);
@@ -129,7 +131,7 @@ function place(w) {
 const spot = (r, p) => (r.reserved && p.ref === r.need ? r.reserved : p.where[0]);  // the reserved unit, or else the nearest one
 // The technician can only take what is at their own site: the depot or a colleague's van.
 const canTake = (w) => !!w && ['warehouse', 'colleague'].includes(w.place);
-function parts(r, take) {
+function parts(r, take, brief) {
   if (!r.parts.length) return `<p class="soft">${T('Machine non identifiée : pas de suggestion de pièce.', 'Machine not identified: no part suggested.')}</p>`;
   const rows = r.parts.map((p) => {
     const loaded = r.loaded.includes(p.ref);
@@ -139,7 +141,7 @@ function parts(r, take) {
       <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(spot(r, p))} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
   }).join('');
   const none = r.no_part == null ? '' : `<p class="hint">${T(`Sur les pannes semblables déjà réparées, ${pct(r.no_part)} n'ont demandé aucune pièce.`, `Of similar breakdowns already repaired, ${pct(r.no_part)} needed no part at all.`)}</p>`;
-  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${trustLine(r.reliability)}${none}<div class="parts">${rows}</div></div>`;
+  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${brief ? none : trustLine(r.reliability) + none}<div class="parts">${rows}</div></div>`;
 }
 function invoiceTable(v, plan) {
   const free = (l) => !(l.amount > 0 || l.list === 0);
@@ -222,6 +224,11 @@ function costLine(t) {
 }
 const guessLine = (f) => (f.code || !f.text.trim() ? '' : f.guess === undefined ? T('Nous lisons…', 'Reading…') : f.guess
   ? `${T('Nous comprenons : ', 'We understand: ')}<strong>${code(f.guess)}</strong>` : T('Nous transmettons vos mots au bureau tels quels.', 'We pass your words to the office as they are.'));
+// The visits the customer accepts that have not started yet. No choice means any.
+const windowsOf = (days, slots) => (days.length ? days : S.meta.days).flatMap((d) => (slots.length ? slots : S.meta.slots).map((s) => ({ start: `${d}T${s.slice(0, 5)}:00`, end: `${d}T${s.slice(6)}:00` }))).filter((w) => w.start > S.meta.now);
+const slotGone = (f, s) => !windowsOf(f.days, [s]).length;
+const choiceLine = (f, by) => ((f.days.length || f.slots.length) && windowsOf(f.days, f.slots).every((w) => w.end > by)
+  ? `<p class="hint" role="status">${T('C’est plus tard que notre promesse', 'This is later than our promise')} (${dayName(by)}, ${hour(by)}). ${T('Nous suivrons votre choix.', 'We will follow your choice.')}</p>` : '');
 // Four questions, one open at a time. An answered one folds into a line the customer can reopen.
 function reportForm(d, f, call) {
   const m = d.machines.find((x) => x.id === f.machine);
@@ -243,7 +250,8 @@ function reportForm(d, f, call) {
       .map(([k, label]) => `<button class="pick" aria-pressed="${f.priority === k}" data-act="priority" data-p="${k}"><span class="grow"><strong>${label}</strong><br><span class="faint">${T('Visite avant ', 'Visit before ')}${dayName(m.promise[k].by)}, ${hour(m.promise[k].by)}</span></span>${k === 'P1' ? prioTag(k) : ''}</button>`).join('')}</div>`,
     () => `<p class="hint">${T('Ne choisissez rien pour une visite dès que possible.', 'Pick nothing for a visit as soon as possible.')}</p>
       <div class="chips">${S.meta.days.map((x) => `<button class="chip" aria-pressed="${f.days.includes(x)}" data-act="day" data-d="${x}">${dayName(x)}</button>`).join('')}</div>
-      <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}">${slot(x)}</button>`).join('')}</div>
+      <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}"${slotGone(f, x) ? ' disabled' : ''}>${slot(x)}</button>`).join('')}</div>
+      ${choiceLine(f, m.promise[f.priority].by)}
       <p class="cost">${call ? `<strong>${T('À dire au client :', 'Tell the customer:')}</strong> ` : ''}${costLine(m.terms)}</p>
       <button class="btn big" data-act="send">${call ? T('Enregistrer la demande', 'Save the request') : T('Envoyer la demande', 'Send the request')}</button>`,
   ];
@@ -299,26 +307,25 @@ function viewOffice() {
   const urgent = o.queue.filter((r) => r.priority === 'P1').length;
   const stat = (key, n, label, hint, alert) => `<button class="stat ${alert ? 'alert' : ''}" data-act="tab" data-tab="${key}" aria-pressed="${S.tab === key}"><b class="num">${n}</b><span>${label}</span><small>${hint}</small></button>`;
   const body = { plan: officePlan, visits: officeVisits, parts: officeParts, money: officeMoney }[S.tab](o, found);
-  return `<div class="desk">
+  return `<div class="desk office">
     <div class="stats">
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
       ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : o.counts.owed ? `${plural(o.counts.owed, T('nouvelle', 'new'), T('nouvelles', 'new'))}, ${o.late.count.toLocaleString(locale())} ${T('en retard', 'overdue')} (${money0(o.late.total)})` : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
-    ${liveDispatch.panel(o.dispatch)}
-    ${scenarios.panel()}
+    ${liveDispatch.conflicts(o.dispatch)}
     ${body}
-    <button class="pick to-learn" data-role="impact"><span class="grow"><strong>${T('D’où peut venir le million d’euros', 'Where the €1M a year can come from')}</strong><br><span class="faint">${T('Chaque levier, sa base dans les données et notre hypothèse', 'Each lever, its base in the data and our assumption')}</span></span><span aria-hidden="true">→</span></button>
-    <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
-    <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
+    <footer class="desk-foot">${S.tab === 'plan' && !S.call ? dispatchTools(o) : ''}
+    <section class="stack"><button class="fold" data-act="log" aria-expanded="${!!S.log}">${T('Journal', 'Activity log')}<span class="faint">${o.log.length ? '' : T('aucune action pour le moment', 'no action yet')}</span></button>
+      ${S.log && o.log.length ? `<div class="log">${o.log.slice(0, 8).map(logLine).join('')}</div>` : ''}</section></footer>
   </div>`;
 }
 // A customer who phones: the office answers the same four questions for them.
 function callForm() {
   const c = S.call, close = `<button class="btn ghost small" data-act="endcall">${T('Annuler', 'Cancel')}</button>`;
   const head = (title, hint) => `<div class="between"><div><h2>${title}</h2><p class="hint">${hint}</p></div>${close}</div>`;
-  if (!c.mine) return `<section class="narrow stack call">${head(T('Demande par téléphone', 'Request by phone'), T('Qui appelle ?', 'Who is calling?'))}
+  if (!c.mine) return `<section class="narrow stack call">${head(T('Qui appelle ?', 'Who is calling?'), T('Le client n’utilise pas le site : vous remplissez la demande pour lui.', 'The customer is not using the website: you fill in the request for them.'))}
       <input type="search" id="cq" placeholder="${T('Nom du client', 'Customer name')}" value="${h(c.q)}">
       <div class="list">${c.found.map((x) => `<button class="pick" data-act="caller" data-ref="${h(x.ref)}"><span class="grow"><strong>${h(x.name)}</strong><br><span class="faint">${h(x.city)}, ${plural(x.machines, 'machine', T('machines', 'machines'))}</span></span></button>`).join('')}</div>
       ${c.q.trim().length > 1 && !c.found.length ? `<p class="hint">${T('Aucun client à ce nom.', 'No customer with this name.')}</p>` : ''}</section>`;
@@ -327,13 +334,15 @@ function callForm() {
 }
 function officePlan(o) {
   if (S.call) return callForm();
-  const phone = `<button class="btn ghost small" data-act="call">${T('Demande par téléphone', 'Request by phone')}</button>`;
-  const sel = o.queue.find((r) => r.id === S.pick) || o.queue[0];
-  const item = (r) => `<button class="pick ${sel && r.id === sel.id ? 'selected' : ''}" data-act="pick" data-id="${r.id}"${fresh(r)}><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${prioTag(r.priority)}</button>`;
-  if (!o.queue.length) return `<div class="tools">${phone}</div><div class="empty">${T('Rien à planifier. Quand un client envoie une demande, vous voyez ici les pièces probables et qui envoyer.', 'Nothing to schedule. When a customer sends a request, you see here the likely parts and who to send.')}</div>`;
-  return `<div class="wide">
-    <section class="stack"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2><p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p></div><div>${phone}</div><div class="list">${o.queue.map(item).join('')}</div></section>
-    ${detail(sel)}</div>`;
+  const open = S.pick === '' ? null : o.queue.find((r) => r.id === S.pick) || o.queue[0];
+  return `<section class="stack"><div class="between"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2>${o.queue.length > 1 ? `<p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p>` : ''}</div>
+      <button class="btn ghost small" data-act="call">${T('+ Un client appelle', '+ A customer is calling')}</button></div>
+    ${o.queue.length ? o.queue.map((r) => requestCard(r, open === r)).join('') : `<div class="empty">${T('Rien à planifier. Les demandes des clients arrivent ici.', 'Nothing to schedule. Customer requests arrive here.')}</div>`}</section>`;
+}
+// What is set once and rarely touched: folded at the foot of the page.
+function dispatchTools(o) {
+  return `<section class="stack"><button class="fold" data-act="tools" aria-expanded="${!!S.tools}">${T('Réglages des tournées', 'Dispatch settings')}<span class="faint">${o.dispatch && o.dispatch.auto ? T('affectation automatique', 'automatic dispatch is on') : T('le bureau valide chaque visite', 'the office approves every visit')}</span></button>
+    ${S.tools ? liveDispatch.settings(o.dispatch) : ''}</section>`;
 }
 function officeVisits(o) {
   const q = S.vq.trim().toLowerCase();
@@ -476,23 +485,30 @@ function earnMoney(e, n0, euros) {
         O.top.map((x) => `<tr><td><strong>${h(x.customer)}</strong><br><span class="faint">${plural(x.machines, 'machine', T('machines', 'machines'))}</span>${x.footer ? `<details><summary class="faint">${T('Texte sur sa prochaine facture', 'Text on their next invoice')}</summary><p class="quote">${h(x.footer).replace(/\n/g, '<br>')}</p></details>` : ''}</td><td class="r">${x.breakdowns}</td><td class="r">${money(x.paid)}</td><td>${h(x.tier)}<br><span class="faint">${euros(x.fee)} ${T('par an', 'a year')}</span></td><td class="r">${money(x.total)}</td><td class="r"><strong>${euros(x.saving)}</strong></td></tr>`))}
       <p class="faint">${T('Les 8 premiers. Calcul au tarif 2026 sur les visites des 12 derniers mois. Source : ', 'The first 8. Priced with the 2026 list on the last 12 months of visits. Source: ')}${h(O.source)}, conditions_contrats_2026.md</p></section>`;
 }
-function detail(r) {
-  const c = r.customer;
-  return `<section class="stack">
-    <div><h1>${h(c.name)}</h1><p class="lede">${h(c.address || '')}, ${h(c.postcode || '')} ${h(c.city || '')}</p></div>
-    <div class="chips">${prioTag(r.priority)}${planTag(r.plan)}<span class="tag">${r.site === 'PARIS' ? T('Agence de Paris', 'Paris site') : T('Agence de Lyon', 'Lyon site')}</span>
-      <span class="tag">${T('À visiter avant ', 'Visit before ')}${dayName(r.deadline)}, ${hour(r.deadline)}</span></div>
-    <div class="card stack"><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${parts(r)}</div>
-    <div><h2>${T('Qui envoyer', 'Who to send')}</h2><p class="hint">${T('Trois propositions, la meilleure d’abord. Vous décidez.', 'Three proposals, best first. You decide.')}</p></div>
-    ${liveDispatch.delivery(r)}
-    ${(r.proposals || []).map((p, i) => `<div class="card ${i ? '' : 'best'}"><div class="between"><div><h3>${h(p.name)} <span class="faint">${T(...(LEVEL[p.level] || [p.level, p.level]))}</span></h3>
-        <p class="soft">${dayName(p.day)}, ${slot(p.slot)}</p></div>
-        <button class="btn ${i ? 'ghost' : ''}" data-act="assign" data-move="${h(p.move?.id)}" data-owner="${h(p.hold?.owner)}" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>
-        ${liveDispatch.tags(p)}
-        <ul class="reasons why">${p.reasons.filter((x) => x[0]).map((x) => `<li class="${x[0] > 0 ? '' : 'minus'}" title="${x[0] > 0 ? '+' : ''}${x[0]} points">${h(reason(x[1]))}</li>`).join('')}</ul></div>`).join('')
-      || `<div class="empty">${T('Aucun technicien libre sur ces créneaux.', 'No technician is free in these slots.')}</div>`}
-  </section>`;
+// One request: closed it is a line; open it answers who to send, then what to load.
+function requestCard(r, open) {
+  const c = r.customer, options = r.proposals || [];
+  const head = `<button class="req-head" data-act="pick" data-id="${r.id}" aria-expanded="${open}"><span class="grow"><strong>${h(c.name)}</strong><br><span class="soft">${machine(r.machine)} · ${symptom(r)}</span></span>
+    <span class="req-when">${prioTag(r.priority)}<br><span class="faint">${T('avant ', 'before ')}${dayName(r.deadline)}, ${hour(r.deadline)}</span></span></button>`;
+  if (!open) return `<article class="card req"${fresh(r)}>${head}</article>`;
+  const why = S.why === r.id;
+  return `<article class="card req open"${fresh(r)}>${head}<div class="req-body">
+    ${said(r)}${liveDispatch.delivery(r)}
+    <div><h3>${T('Qui envoyer', 'Who to send')}</h3>
+      ${options.map((p, i) => `<div class="send"><div class="grow"><strong>${h(p.name)}</strong> <span class="soft">${dayName(p.day)}, ${slot(p.slot)}</span><br><span class="faint">${facts(p)}</span>${warnings(p)}
+        ${why ? `<ul class="reasons why">${p.reasons.filter((x) => x[0]).map((x) => `<li class="${x[0] > 0 ? '' : 'minus'}" title="${x[0] > 0 ? '+' : ''}${x[0]} points">${h(reason(x[1]))}</li>`).join('')}</ul>` : ''}</div>
+        <button class="btn small ${i ? 'ghost' : ''}" data-act="assign" data-move="${h(p.move?.id)}" data-owner="${h(p.hold?.owner)}" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>`).join('')
+        || `<p class="soft">${T('Aucun technicien libre sur ces créneaux.', 'No technician is free in these slots.')}</p>`}
+      ${options.length ? `<button class="link" data-act="why" data-id="${r.id}" aria-expanded="${why}">${why ? T('Masquer les raisons', 'Hide the reasons') : T('Pourquoi cet ordre ?', 'Why this order?')}</button>` : ''}</div>
+    <div>${parts(r, false, true)}</div>
+    <p class="faint">${h(c.address || '')}, ${h(c.postcode || '')} ${h(c.city || '')} · ${r.plan ? T(`Contrat ${h(r.plan)}`, `${h(r.plan)} contract`) : T('Sans contrat', 'No contract')} · ${r.site === 'PARIS' ? T('Agence de Paris', 'Paris site') : T('Agence de Lyon', 'Lyon site')}</p></div></article>`;
 }
+// The few things that tell one technician from another, in one line.
+const facts = (p) => [p.strategies.includes('balanced') && T('Recommandé', 'Recommended'), p.km != null && `+${p.km.toLocaleString(locale(), { maximumFractionDigits: 1 })} km`,
+  h(T(...(LEVEL[p.level] || [p.level, p.level]))), p.strategies.includes('same') && T('déjà venu pour cette panne', 'came for this breakdown before'),
+  p.hold && `${p.hold.pickup || p.pickup ? T('prend la pièce au dépôt', 'picks the part up at the depot') : T('pièce dans son camion', 'part in the van')} (${h(p.hold.ref)})`].filter(Boolean).join(' · ');
+const warnings = (p) => [!p.on_time && T('Après le délai promis', 'Later than promised'),
+  p.move && T(`Il faut d’abord l’accord de ${h(p.move.name)} pour passer au ${dayName(p.move.day)}, ${slot(p.move.slot)}`, `${h(p.move.name)} must first agree to move to ${dayName(p.move.day)}, ${slot(p.move.slot)}`)].filter(Boolean).map((t) => `<br><span class="where wait">${t}</span>`).join('');
 function logLine(l) {
   const who = { customer: T('Le client', 'The customer'), office: T('Le bureau', 'The office'), technician: T('Le technicien', 'The technician'), ai: T('L’IA', 'The AI') }[l.who];
   const what = {
@@ -730,11 +746,14 @@ const ACTIONS = {
   priority: (d) => { S.form.priority = d.p; S.form.step = S.opened = 4; },
   step: (d) => { S.form.step = S.opened = Number(d.n); },
   notify: async () => { await Notification.requestPermission(); },
-  day: (d) => { S.form.days = toggle(S.form.days, d.d); },
+  day: (d) => { const f = S.form; f.days = toggle(f.days, d.d); f.slots = f.slots.filter((s) => !slotGone(f, s)); },
   slot: (d) => { S.form.slots = toggle(S.form.slots, d.s); },
   send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, read_by: f.code ? null : f.readBy, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
-  pick: (d) => { S.pick = d.id; },
+  pick: (d) => { const open = S.pick === '' ? null : (S.office.queue.find((r) => r.id === S.pick) || S.office.queue[0] || {}).id; S.pick = open === d.id ? '' : d.id; },
+  why: (d) => { S.why = S.why === d.id ? null : d.id; },
+  tools: () => { S.tools = !S.tools; },
+  log: () => { S.log = !S.log; },
   tab: (d) => { S.tab = d.tab; if (S.call) ACTIONS.endcall(); },
   call: () => { S.call = { q: '', found: [], mine: null }; S.form = newForm(); },
   endcall: () => { S.call = null; S.form = newForm(); },

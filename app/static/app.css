@@ -57,7 +57,25 @@ main { padding: 28px 20px 80px; }
 .stat.alert b { color: var(--red); }
 .two { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
 .desk .wide { margin: 0; max-width: none; width: 100%; }
-.card.best { border-color: var(--ink); }
+.card.req { padding: 0; } .card.req.open { border-color: var(--ink); }
+.req-head { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 16px; text-align: left; padding: 16px 18px; background: none; border: 0; border-radius: var(--r); }
+.req-head .grow, .send .grow { flex: 1; min-width: 0; } .req-when { text-align: right; flex: none; font-size: 13px; }
+.req-body { display: grid; gap: 22px; padding: 18px; border-top: 1px solid var(--line); }
+.send { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); } .send .btn { flex: none; min-width: 116px; text-align: center; }
+.send + .link { margin-top: 10px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; } .setting .grow { flex: 1 1 300px; min-width: 0; }
+.setting + .setting { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.switch { flex: none; width: 46px; height: 28px; padding: 3px; border: 0; border-radius: 999px; background: var(--line); transition: background .15s; }
+.switch i { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--ink); } .switch[aria-checked="true"] i { transform: translateX(18px); }
+.segment { display: flex; flex-wrap: wrap; background: var(--mist); border-radius: 999px; padding: 3px; }
+.segment button { border: 0; background: none; border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--soft); }
+.segment button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+/* Settings and log sit at the foot of the page, also when there is little above them */
+.office { display: flex; flex-direction: column; min-height: calc(100vh - 63px - 28px - 24px); } main:has(.office) { padding-bottom: 24px; }
+.desk-foot { display: grid; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
+.fold { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; text-align: left; background: none; border: 0; padding: 0; font-size: 14px; font-weight: 500; }
+.fold::before { content: "+"; width: 10px; } .fold[aria-expanded="true"]::before { content: "−"; } .fold .faint { font-weight: 400; }
 .time { min-width: 46px; }
 
 /* Surfaces */
@@ -81,6 +99,7 @@ main { padding: 28px 20px 80px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 8px 14px; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip:disabled { opacity: .35; cursor: default; pointer-events: none; }
 .chip.urgent[aria-pressed="true"] { background: var(--red); border-color: var(--red); }
 textarea, input[type=text], input[type=search], select { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
 textarea { min-height: 76px; resize: vertical; }
@@ -134,6 +153,7 @@ a { color: inherit; }
 @media (max-width: 860px) {
   .wide { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .segment button { padding: 5px 8px; }
   .as { display: none; }
   .bar { flex-wrap: wrap; padding: 10px 14px; gap: 10px; position: static; }
   .clock { display: none; }
@@ -242,7 +262,6 @@ a { color: inherit; }
 .learn-as { padding: 0 4px 0 0; display: inline; } .guesses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .guess { font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; color: var(--soft); } .guess small { opacity: .7; font-size: 11px; } .guess.hit { background: var(--ok-wash); border-color: var(--ok-wash); color: var(--ok); }
 details summary { cursor: pointer; font-size: 14px; color: var(--soft); } details[open] summary { margin-bottom: 10px; }
-.to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
 @media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }
 .trust { margin-top: 8px; display: grid; gap: 4px; justify-items: start; }
 /* Where the €1M can come from (impact.js) */

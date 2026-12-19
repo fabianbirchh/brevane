@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / "app"))  # app/learning.py imports its neighbours 
 from analysis import brevane as B  # noqa: E402
 import learning  # noqa: E402
 from app import revenue, rules  # noqa: E402
-from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
+from app.dispatch import SLOTS, Dispatcher, deadline, slot_window  # noqa: E402
 from app.live import Live  # noqa: E402
 from app.parts import PartsModel  # noqa: E402
 from app.symptoms import SymptomClassifier, words  # noqa: E402
@@ -52,9 +52,9 @@ phrases_of = defaultdict(Counter)  # (machine type, fault code) -> what customer
 
 
 def _train():
-    paris = [(r["equipement_id"], r["symptome_client"], r["code_panne"], r["compte_rendu"]) for r in B.table("interventions/interventions_idf.csv")
+    paris = [(r["equipement_id"], r["symptome_client"], r["code_panne"], r["compte_rendu"]) for r in B.read("interventions/interventions_idf.csv")
              if r["type"] == "depannage" and r["statut"] == "terminee"]
-    lyon = [(r["Matériel"], r["Panne signalée"], "", r["Observations"]) for r in B.table("interventions/interventions_lyon.csv")
+    lyon = [(r["Matériel"], r["Panne signalée"], "", r["Observations"]) for r in B.read("interventions/interventions_lyon.csv")
             if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
     cases = [(B.machines[m], text, code if code not in ("", "AUTRE") else None, report) for m, text, code, report in paris + lyon if m in B.machines]
     for m, text, code, _ in cases:
@@ -63,8 +63,8 @@ def _train():
             codes_of[m["type"]][code] += 1
             phrases_of[m["type"], code][text.strip()] += 1
     for m, text, code, report in cases:
-        part = next((p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue), None)
-        parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], part)
+        parts = [p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue]
+        parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], *parts)
     return len(cases)
 
 
@@ -176,7 +176,7 @@ def no_part_share(req):
     m = B.machines.get(req["machine"])
     if req["need"] or not m or req["kind"] != "depannage":
         return None
-    return round(max(0.0, 1 - sum(p for _, p in parts_model.suggest(req["code"], m["type"], m["marque"], 999))), 3)
+    return round(parts_model.no_part(req["code"], m["type"], m["marque"]), 3)
 
 
 def reliability(req):
@@ -217,18 +217,29 @@ def invoice(site, kind, plan, minutes, used):
 
 # --- What each screen reads
 def promised(requested, plan, priority):
-    """When we promise the visit. An urgent breakdown is for the same day whatever the contract (procedure_depannage:
-    "P1 ... Target: same-day visit"), so a contract never promises an urgent visit later than no contract does."""
-    by, label = deadline(requested, plan, priority)
-    if priority == "P1":
-        same_day, name = deadline(requested, "", "P1")
-        if same_day < by:
-            return same_day, name
+    """When we promise the visit. The targets of procedure_depannage (P1 the same day, P2 in 24 h) are for everyone,
+    so a contract never promises a visit later than no contract does."""
+    return min(deadline(requested, plan, priority), deadline(requested, "", priority), key=lambda x: x[0])
+
+
+def windows(days, slots):
+    """The visits the customer accepts that have not started yet. No choice means any."""
+    every = [slot_window(d, s) for d in days or DAYS for s in slots or SLOTS]
+    return [w for w in every if w[0] > NOW]
+
+
+def visit_by(req):
+    """The promise, or the first day the customer asked for when they chose to wait longer than it."""
+    by, label = promised(req["requested"], req["plan"], req["priority"])
+    if req["days"] or req["slots"]:
+        ends = [end for _, end in windows(req["days"], req["slots"])]
+        if ends and min(ends) > by:
+            return max(e for e in ends if e.date() == min(ends).date()), "customer's choice"
     return by, label
 
 
 def _for_dispatch(req):
-    by, label = promised(req["requested"], req["plan"], req["priority"])
+    by, label = visit_by(req)
     return dict(deadline=by, promise_h=label, id=req["id"], site=req["site"], client=req["client"], label=customers.get(req["client"], {}).get("name", ""), machine=req["machine"],
                 priority=req["priority"], requested=req["requested"], plan=req["plan"], parts=likely_parts(req),
                 origin_tech=req["visits"][-1]["tech"] if req["visits"] else None, slots=req["slots"] or None, source="app")
@@ -240,7 +251,7 @@ def proposals(req):
 
 def view(req, full=False):
     m = B.machines.get(req["machine"], {})
-    limit, promise = promised(req["requested"], req["plan"], req["priority"])
+    limit, promise = visit_by(req)
     tech = dispatcher.techs.get(req["tech"]) if req["tech"] else None
     out = dict(
         received_ref=req.get("received_ref"), hold=req.get("hold"), delay=req.get("delay", 0), automatic=req.get("automatic", False),
@@ -330,7 +341,7 @@ def day_of(tech):
 def office():
     waiting = [r for r in requests.values() if r["status"] in ("received", "waiting_part")]
     for r in waiting:
-        r["deadline_"], _ = promised(r["requested"], r["plan"], r["priority"])
+        r["deadline_"], _ = visit_by(r)
     queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
     active = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part", "cancelled")]
     today = [r for r in requests.values() if r["day"] == NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
@@ -499,6 +510,8 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
     dates = [date.fromisoformat(d) for d in days]
     if any(d not in DAYS for d in dates) or any(slot not in SLOTS for slot in slots):
         raise ValueError("unknown day or time slot")
+    if not windows(dates, slots):
+        raise ValueError("this time slot has already started")
     if code and code not in classifier.count:
         raise ValueError("Unknown fault code")
     if not code:
@@ -573,19 +586,22 @@ def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
         _note("technician", "arrived", req)
 
 
-def _learn(req, kind, part, forget=False):
-    """One more case for the parts model, or one taken back, and how the odds moved. Without a known symptom there is nothing sound to learn."""
+def _learn(req, visit, forget=False):
+    """One more case for the parts model, or one taken back, with every part it used, and how the odds moved: the top three and
+    the parts used. Without a known symptom there is nothing sound to learn."""
     m = B.machines.get(req["machine"])
-    if not m or kind not in ("depannage", "revisite") or not req["code"]:
+    if not m or visit["kind"] not in ("depannage", "revisite") or not req["code"]:
         return None
-    before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-    (parts_model.forget if forget else parts_model.learn)(req["code"], m["type"], m["marque"], part)
-    after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-    return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+    key, refs = (req["code"], m["type"], m["marque"]), [p["ref"] for p in visit["used"]]
+    before = dict(parts_model.suggest(*key, 999))
+    (parts_model.forget if forget else parts_model.learn)(*key, *refs)
+    after = dict(parts_model.suggest(*key, 999))
+    shown = dict.fromkeys([*list(after)[:3], *refs])
+    return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(after.get(ref, 0), 4)) for ref in shown]
 
 
 def _unlearn(req, visit):
-    visit["forgotten"], visit["learned"] = _learn(req, visit["kind"], visit["used"][0]["ref"] if visit["used"] else None, forget=True), None
+    visit["forgotten"], visit["learned"] = _learn(req, visit, forget=True), None
 
 
 def heard(req, result):
@@ -632,13 +648,13 @@ def _finalize_visit(req, visit):
     if visit["outcome"] == "non_resolu" or visit["missing"] or visit.get("failed"):
         return
     if all(ref in B.catalogue for ref in refs):
-        # One breakdown is one case, however many visits it takes. The repair that worked replaces the part an earlier visit asked for.
+        # One breakdown is one case, however many visits it takes. The repair that worked replaces the parts an earlier visit asked for.
         taught = next((v for v in req["visits"] if v["learned"] is not None), None)
         if taught:
-            if visit["outcome"] != "resolu" or not refs or taught["used"][0]["ref"] in refs:
+            if visit["outcome"] != "resolu" or not refs or {p["ref"] for p in taught["used"]} == set(refs):
                 return
             _unlearn(req, taught)
-        visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
+        visit["learned"] = _learn(req, visit)
 
 
 def close(req, outcome, used, minutes, text=""):

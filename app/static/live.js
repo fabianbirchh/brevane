@@ -11,7 +11,7 @@ const liveDispatch = (() => {
       tech:d.tech || document.getElementById('abs-worker').value, day:d.day || document.getElementById('abs-day').value, absent:!d.tech,
     }),
     cancelVisit: d => window.confirm(T('Annuler la demande ?', 'Cancel this request?')) && send('/api/requests/'+d.id+'/cancel',{}),
-    receive: d => window.confirm(T('Livraison de 1 piece confirmee ?', 'Confirm one unit delivered?')) && send('/api/requests/'+d.id+'/receive',{ref:d.ref}),
+    receive: d => window.confirm(T('Livraison d’une pièce confirmée ?', 'Confirm one unit delivered?')) && send('/api/requests/'+d.id+'/receive',{ref:d.ref}),
     liveCap: d => send('/api/dispatch',{cap:d.limit===''?null:Number(d.limit)}),
     dispatchMode: d => send('/api/dispatch', {auto: d.auto === 'true'}),
     delay: d => send('/api/requests/'+d.id+'/delay', {tech:S.tech, minutes:Number(d.minutes)}),
@@ -56,23 +56,28 @@ const liveDispatch = (() => {
     return r.status==='waiting_part' && r.need && !r.received_ref ?
       `<button class="btn small ghost" data-act="receive" data-id="${r.id}" data-ref="${h(r.need)}">${T('Enregistrer une livraison au dépôt','Record depot delivery')} · ${h(r.need)}</button>` : '';
   }
-  function panel(state) {
-    if (!state) return '';
+  function conflicts(state) {
+    if (!state || !state.conflicts.length) return '';
     const conflict = r => `<div class="card stack">
       <strong>${r.absent ? 'Absence' : T('Retard','Delay')} · ${h(r.tech)} → ${h(r.name)} · ${dayName(r.day)}, ${slot(r.slot)}</strong>
       ${r.options.length ? r.options.slice(0,2).map(p=>`<div>${tags(p)}
       <button class="btn small" data-act="assign" data-replace="true" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}" data-owner="${h(p.hold?.owner)}">${T('Confier à','Reassign to')} ${h(p.name)}</button></div>`).join('') :
       T('Aucune relève sûre. Vérifier la pièce et le créneau.', 'No safe replacement. Check stock and the time slot.')}
       </div>`;
-    return `<section class="stack"><div class="card between" style="flex-wrap:wrap"><div><h2>${T('Affectations en direct','Live dispatch')}</h2>
-      <p class="hint">${state.auto ? T('Automatique pour les nouvelles demandes simples. Urgences et exceptions au bureau.', 'Automatic for straightforward new requests. Office reviews emergencies and exceptions.') :
-      T('Chaque affectation est validée par le bureau.', 'Office approval required for every assignment.')}</p></div>
-      <button class="btn small ghost" data-act="dispatchMode" aria-pressed="${state.auto}" data-auto="${!state.auto}">${state.auto ? T('Revenir au mode manuel','Switch to manual') : T('Activer le mode automatique','Enable automatic dispatch')}</button></div>
-      <div class="chips">
-        <span class="hint">${T('Marge par agence et par jour sur le trajet le plus court pour chaque nouvelle demande','Site-day margin above the shortest insertion for each new request')}</span>
-        ${['',0,2,5,8].map(n=>`<button class="chip" data-act="liveCap" aria-pressed="${(state.cap??'')===n}" data-limit="${n}">${n===''?T('Sans limite','No cap'):'+'+n+'%'}</button>`).join('')}
+    return `<section class="stack">${state.conflicts.map(conflict).join('')}</section>`;
+  }
+  function settings(state) {
+    if (!state) return '';
+    const caps = [[0,T('Au plus court','Shortest only')],[2,'+2%'],[5,'+5%'],[8,'+8%'],['',T('Sans limite','No limit')]];
+    return `<div class="card settings">
+      <div class="setting"><div class="grow"><h3 id="set-auto">${T('Affecter seul les demandes simples','Assign simple requests automatically')}</h3>
+        <p class="hint">${T('Les urgences et les cas douteux attendent toujours le bureau.','Urgent and unclear requests always wait for the office.')}</p></div>
+        <button class="switch" role="switch" aria-checked="${state.auto}" aria-labelledby="set-auto" data-act="dispatchMode" data-auto="${!state.auto}"><i></i></button></div>
+      <div class="setting"><div class="grow"><h3>${T('Kilomètres en plus acceptés','Extra kilometres allowed')}</h3>
+        <p class="hint">${T('Pour envoyer un meilleur technicien que le plus proche. En % des kilomètres de l’agence ce jour-là.','To send a better technician than the nearest one. As a % of the site’s kilometres that day.')}</p></div>
+        <div class="segment">${caps.map(([n,label])=>`<button data-act="liveCap" aria-pressed="${(state.cap??'')===n}" data-limit="${n}">${label}</button>`).join('')}</div></div>
       </div>
-      ${absence(state)}${state.conflicts.map(conflict).join('')}</section>`;
+      ${absence(state)}`;
   }
   function delay(r) {
     return `<div class="chips"><span>${T('Dépassement du créneau','Slot overrun')}</span>
@@ -82,5 +87,5 @@ const liveDispatch = (() => {
     if (!r.hold) return '';
     return '<strong>'+T('Stock retenu','Reserved')+' / '+h(r.hold.ref)+' / '+h(r.hold.owner)+'</strong>';
   }
-  return {panel, tags, actions, delay, stock, cancel, delivery};
+  return {conflicts, settings, actions, delay, stock, cancel, delivery};
 })();
