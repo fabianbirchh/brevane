@@ -189,3 +189,30 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.correct(req, 0, 60, [(ref, -1)])
         self.assertEqual(req["visits"], before)
+
+    def test_one_warehouse_unit_cannot_cover_both_sites(self):
+        paris, lyon = self.request(), self.request("LYON")
+        ref = next(iter(core.B.catalogue))
+        paris.update(waiting=True, need=ref, priority="P2")
+        lyon.update(waiting=True, need=ref, priority="P1")
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), \
+                patch.object(core.dispatcher, "van", {}):
+            first, second = core.awaited()
+            self.assertEqual(first["found"]["place"], "other_site")
+            self.assertIsNone(second["found"])
+            self.assertEqual(core.warehouse[ref]["PARIS"], 1)
+
+    def test_van_stock_is_shared_across_all_views(self):
+        first, second, third = self.request(), self.request(), self.request("LYON")
+        ref = next(iter(core.B.catalogue))
+        tech = self.choice(second)[0]
+        first.update(waiting=True, need=ref, priority="P1")
+        second.update(waiting=True, need=ref, priority="P2", tech=tech)
+        third.update(waiting=True, need=ref, priority="P3")
+        with patch.object(core, "warehouse", {}), \
+                patch.object(core.dispatcher, "van", {tech: {ref: 1}}):
+            rows = core.awaited()
+            self.assertEqual(rows[0]["found"]["place"], "colleague")
+            self.assertIsNone(rows[1]["found"])
+            self.assertIsNone(rows[2]["found"])
+            self.assertEqual(core.dispatcher.van[tech][ref], 1)
