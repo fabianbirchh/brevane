@@ -8,7 +8,7 @@
 |---|---|
 | **Team** | WorkHardPartyHarder: Fabian and Pau |
 | **Live app** | https://sitot.onrender.com |
-| **Demo** | Pending |
+| **Demo** | https://sitot.onrender.com/slides.html |
 | **Pitch slides** | https://sitot.onrender.com/slides.html ([source](app/static/slides.html)) |
 | **AI orchestration chart** | [How we built it with AI](#how-we-built-it-with-ai) |
 
