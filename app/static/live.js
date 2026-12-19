@@ -78,7 +78,7 @@ const liveDispatch = (() => {
   }
   function stock(r) {
     if (!r.hold) return '';
-    return '<strong>'+T('Stock retenu','Reserved')+' / '+h(r.hold.ref)+' / '+h(r.hold.owner)+'</strong>';
+    return `<p class="where ok">${T('Pièce mise de côté pour cette visite', 'Part set aside for this visit')} (${h(r.hold.ref)})</p>`;
   }
   return {conflicts, settings, actions, delay, stock, cancel, delivery};
 })();
