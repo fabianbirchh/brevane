@@ -245,9 +245,11 @@ def search(text):
 
 
 def technicians():
+    """Everyone in the field. Whoever was sent last through the app comes first, so their screen opens by default."""
     today = Counter(r["tech"] for r in requests.values() if r["tech"] and r["day"] == NOW.date())
+    sent = {x["tech_id"]: i for i, x in enumerate(log) if x["action"] == "assigned"}
     return sorted((dict(id=t["id"], name=t["name"], site=t["site"], level=t["level"], visits=today[t["id"]]) for t in dispatcher.techs.values()),
-                  key=lambda t: (-t["visits"], t["name"]))
+                  key=lambda t: (-sent.get(t["id"], -1), -t["visits"], t["name"]))
 
 
 def day_of(tech):
@@ -340,7 +342,7 @@ def assign(req, tech, day, slot):
     on = date.fromisoformat(day)
     dispatcher.book(tech, on, slot, dict(id=req["id"], client=req["client"], label=customers[req["client"]]["name"], source="app"))
     req.update(tech=tech, day=on, slot=slot, status="assigned", eta=None)
-    _note("office", "assigned", req, tech=dispatcher.techs[tech]["name"], day=day, slot=slot)
+    _note("office", "assigned", req, tech_id=tech, tech=dispatcher.techs[tech]["name"], day=day, slot=slot)
 
 
 def load(req, ref):

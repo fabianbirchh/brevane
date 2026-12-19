@@ -88,6 +88,10 @@ function reason(t) {
   if (t === 'senior') return T('Technicien senior', 'Senior technician');
   if (t === 'experienced') return T('Technicien confirmé', 'Experienced technician');
   if (t === 'did the first visit') return T('A fait la première visite', 'Did the first visit');
+  if ((m = t.match(/^urgent customer waits (\d+) min$/))) {
+    const wait = [Math.floor(m[1] / 60) && `${Math.floor(m[1] / 60)} h`, m[1] % 60 && `${m[1] % 60} min`].filter(Boolean).join(' ') || '0 min';
+    return T(`Le client attend ${wait}`, `The customer waits ${wait}`);
+  }
   if ((m = t.match(/^(\d+) visit/))) return T(`A déjà ${plural(+m[1], 'visite', 'visites')} ce jour-là`, `Already has ${plural(+m[1], 'visit', 'visits')} that day`);
   if ((m = t.match(/^(\d+) km detour from (the site|the visit before)/))) {
     return T(`${m[1]} km de détour depuis ${m[2] === 'the site' ? "l'agence" : 'la visite précédente'}`, `${m[1]} km detour from ${m[2] === 'the site' ? 'the depot' : 'the visit before'}`);
@@ -113,11 +117,13 @@ function place(w) {
   if (w.place === 'other_site_van') return `<span class="where wait">${T("Dans un camion de l'autre agence", 'In a van of the other site')}</span>`;
   return `<span class="where wait">${T("Au magasin de l'autre agence", "In the other site's warehouse")}</span>`;
 }
+// The technician can only take what is at their own site: the depot or a colleague's van.
+const canTake = (p) => !!p.where[0] && ['warehouse', 'colleague'].includes(p.where[0].place);
 function parts(r, take) {
   if (!r.parts.length) return `<p class="soft">${T('Machine non identifiée : pas de suggestion de pièce.', 'Machine not identified: no part suggested.')}</p>`;
   const rows = r.parts.map((p) => {
     const loaded = r.loaded.includes(p.ref);
-    const button = !take || (p.where[0] && p.where[0].place === 'van') ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>`
+    const button = !take ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : !canTake(p) ? ''
       : `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>`;
     return `<div class="part ${r.need ? 'known' : ''}">${r.need ? '' : `<div><span class="pct">${pct(p.p)}</span><div class="meter"><i style="width:${Math.round(100 * p.p)}%"></i></div></div>`}
       <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(p.where[0])} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
@@ -389,12 +395,15 @@ function vanCard(visits) {
   }
   if (!rows.length) return '';
   rows.sort((a, b) => !!b.r.need - !!a.r.need || b.p.p - a.p.p);
-  const left = rows.filter((x) => !x.inVan && !x.loaded).length;
+  const left = rows.filter((x) => canTake(x.p) && !x.loaded).length;
+  const stuck = rows.filter((x) => x.r.need && !x.inVan && !x.loaded && !canTake(x.p)).length;
+  const todo = [left && T(`${plural(left, 'pièce', 'pièces')} à prendre pour les visites d’aujourd’hui.`, `${plural(left, 'part', 'parts')} to take for today’s visits.`),
+    stuck && T(`${plural(stuck, 'pièce indispensable n’est', 'pièces indispensables ne sont')} pas à l’agence : appelez le bureau avant de partir.`, `${plural(stuck, 'needed part is', 'needed parts are')} not at your site: call the office before you leave.`)].filter(Boolean).join(' ');
   return `<section class="card stack van"><div><h2>${T('Avant de quitter l’agence', 'Before you leave the depot')}</h2>
-    <p class="hint">${left ? T(`${plural(left, 'pièce', 'pièces')} à prendre pour les visites d’aujourd’hui.`, `${plural(left, 'part', 'parts')} to take for today’s visits.`) : T('Votre camion a ce qu’il faut pour aujourd’hui.', 'Your van has what today’s visits need.')}</p></div>
+    <p class="hint">${todo || (rows.every((x) => x.inVan || x.loaded) ? T('Votre camion a ce qu’il faut pour aujourd’hui.', 'Your van has what today’s visits need.') : T('Rien à prendre à l’agence.', 'Nothing to pick up at the depot.'))}</p></div>
     <div class="parts">${rows.map(({ r, p, inVan, loaded }) => `<div class="part known"><div class="between"><div><div>${h(partName(p.name))} ${r.need ? `<span class="tag p1">${T('Indispensable', 'Needed')}</span>` : `<span class="tag">${T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)}</span>`}</div>
       <div class="faint">${r.slot.slice(0, 5)}, ${h(r.customer.name)}</div><div class="faint">${place(p.where[0])}</div></div>
-      ${inVan ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : p.where[0] ? `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>` : ''}</div></div>`).join('')}</div></section>`;
+      ${inVan ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : canTake(p) ? `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>` : ''}</div></div>`).join('')}</div></section>`;
 }
 function visitCard(r) {
   const c = r.customer, addr = `${c.address || ''}, ${c.postcode || ''} ${c.city || ''}`;
@@ -531,7 +540,10 @@ const ACTIONS = {
   tab: (d) => { S.tab = d.tab; },
   site: (d) => { S.vsite = d.site || null; },
   approve: (d) => post(d.id, 'invoice'),
-  assign: (d) => post(d.id, 'assign', { tech: d.tech, day: d.day, slot: d.slot }),
+  assign: async (d) => {
+    await post(d.id, 'assign', { tech: d.tech, day: d.day, slot: d.slot });
+    S.tech = d.tech; S.open = d.id; S.techs = []; S.day = []; S.leaving = S.closing = S.result = null;  // the technician's screen opens on this visit
+  },
   paid: (d) => post(d.id, 'paid'),
   open: (d) => { S.open = d.id; S.leaving = S.closing = null; },
   take: (d) => post(d.id, 'parts', { ref: d.ref }),
