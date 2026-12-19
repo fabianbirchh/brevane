@@ -460,9 +460,36 @@ function officeMoney(o) {
       ${table([T('Facture', 'Invoice'), T('Client', 'Customer'), '>' + T('Montant TTC', 'Amount incl. VAT'), '>' + T('Risque d’impayé', 'Risk of non-payment'), '>' + T('Jours de retard', 'Days late'), '>' + T('Relances', 'Reminders sent'), T('Étape suivante', 'Next step')],
         L.top.map((x) => `<tr><td class="nw">${h(x.number)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${x.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${PAYER[x.profile].toLowerCase()}</span></td><td class="r">${money(x.amount)}</td><td class="r">${pct(x.chance)}</td><td class="r">${x.late}</td><td class="r">${x.reminders}</td><td>${nextStep(x)}</td></tr>`))}
       <p class="faint">${T('Les 12 premières. Source : ', 'The first 12. Source: ')}${h(L.source)}</p></section>
-    ${earnMoney(o.earn, n0, euros)}`;
+    ${earnMoney(o.earn, n0, euros)}
+    ${followMoney(o.follow, n0, euros)}`;
 }
 // Money already earned and not billed yet, and customers a contract would have saved money (app/revenue.py).
+// Late legal leak checks, first at customers a technician already visits this week, and contracts to renew (app/core.py follow()).
+function followMoney(f, n0, euros) {
+  if (!f) return '';
+  const F = f.fgas, R = f.renewals, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
+  const done = (x) => `<span class="tag ok">${{ leak_check_added: T('Ajouté à la visite', 'Added to the visit'), leak_letter_sent: T('Lettre envoyée', 'Letter sent'), renewal_sent: T('Envoyé', 'Sent') }[x.done]}</span>`;
+  const leakAct = (x) => x.done ? done(x) : `<button class="btn small" data-act="follow" data-kind="fgas" data-id="${h(x.machine)}">${x.visit ? T('Ajouter à la visite', 'Add to the visit') : T('Envoyer la lettre', 'Send the letter')}</button>`;
+  return `<section class="stack"><div><h2>${T('Contrôles d’étanchéité obligatoires en retard', 'Legal leak checks overdue')}</h2>
+      <p class="hint">${T(`${n0(F.count)} machines sans contrat, chez des clients vus cette année, ont leur contrôle F-gas en retard : ${euros(F.total)} HT au tarif. Pour ${n0(F.nearby)} d’entre elles (${euros(F.nearby_total)}), un technicien est déjà chez le client cette semaine : le contrôle se fait pendant la visite, sans trajet en plus. Le client doit accepter ; la lettre est prête.`,
+        `${n0(F.count)} machines without a contract, at customers seen this year, are late for their F-gas check: ${euros(F.total)} excl. VAT at the price list. For ${n0(F.nearby)} of them (${euros(F.nearby_total)}) a technician is already going to the customer this week: the check is done during that visit, with no extra trip. The customer has to agree; the letter is ready.`)}</p></div>
+      ${table([T('Client', 'Customer'), T('Machine', 'Machine'), T('Dernier contrôle', 'Last check'), T('Visite prévue', 'Planned visit'), '>' + T('Prix HT', 'Price excl. VAT'), ''],
+        F.top.map((x) => `<tr><td><strong>${h(x.customer)}</strong><br><span class="faint">${site(x.site)}</span><details><summary class="faint">${T('Lettre au client', 'Letter to the customer')}</summary><p class="quote">${h(x.letter)}</p></details></td>
+          <td>${h(x.machine)}<br><span class="faint">${String(x.tonnes).replace('.', T(',', '.'))} t CO2e · ${T(`tous les ${x.every === 365 ? 12 : 6} mois`, `every ${x.every === 365 ? 12 : 6} months`)}</span></td>
+          <td class="nw">${x.last ? dayName(x.last) : `<span class="tag wait">${T('Aucun', 'None on record')}</span>`}</td>
+          <td class="nw">${x.visit ? `${dayName(x.visit.day)}, ${x.visit.slot.slice(0, 5)}<br><span class="faint">${h(x.visit.id)}</span>` : '<span class="faint">—</span>'}</td>
+          <td class="r">${money(x.price)}</td><td class="r">${leakAct(x)}</td></tr>`))}
+      <p class="faint">${T('Les 12 premières, celles déjà sur la route d’abord. Seuil : 5 t CO2 équivalent (règlement F-gas). Lettre rédigée par le code, pas par l’IA. Source : ', 'The first 12, those already on a route first. Threshold: 5 t CO2 equivalent (F-gas regulation). Letter written by code, not by AI. Source: ')}${h(F.source)}</p></section>
+    <section class="stack"><div><h2>${T('Contrats à renouveler', 'Contracts to renew')}</h2>
+      <p class="hint">${T(`${n0(R.count)} contrats à reconduction expresse finissent dans les 90 jours (${euros(R.total)} HT par an). Sans signature du client, ils s’arrêtent. Les conditions demandent la proposition au plus tard un mois avant la fin. ${n0(R.lapsed)} sont déjà échus depuis moins de 90 jours.`,
+        `${n0(R.count)} contracts with express renewal end within 90 days (${euros(R.total)} excl. VAT a year). Without the customer's signature they stop. The conditions ask for the proposal one month before the end at the latest. ${n0(R.lapsed)} already ended in the last 90 days.`)}</p></div>
+      ${table([T('Contrat', 'Contract'), T('Client', 'Customer'), T('Fin', 'Ends'), '>' + T('Prix annuel HT', 'Yearly price excl. VAT'), T('À faire', 'Next step'), ''],
+        R.top.map((x) => `<tr><td class="nw">${h(x.contract)}<br><span class="faint">${h(x.tier)}</span></td><td><strong>${h(x.customer)}</strong></td>
+          <td class="nw">${dayName(x.end)}<br><span class="tag ${x.days_left <= 7 ? 'now' : x.days_left <= 30 ? 'wait' : ''}">${T(`${x.days_left} j`, plural(x.days_left, 'day', 'days'))}</span></td>
+          <td class="r">${euros(x.price)}</td><td>${h(x.step)}<br><span class="faint">${h(x.who)}</span></td>
+          <td class="r">${x.done ? done(x) : `<button class="btn small" data-act="follow" data-kind="renewal" data-id="${h(x.contract)}">${T('Marquer envoyé', 'Mark as sent')}</button>`}</td></tr>`))}
+      <p class="faint">${T('Les 12 plus proches. Étape calculée par le code (app/rules.py). Source : ', 'The 12 closest. Step worked out by code (app/rules.py). Source: ')}${h(R.source)}</p></section>`;
+}
 function earnMoney(e, n0, euros) {
   if (!e) return '';
   const U = e.unbilled, O = e.offers, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
@@ -514,6 +541,9 @@ function logLine(l) {
     reserved: T(`a réservé ${h(l.part)} pour ${h(l.tech)}`, `reserved ${h(l.part)} for ${h(l.tech)}`), released: T(`a annulé la réservation de ${h(l.part)}`, `released ${h(l.part)}`),
     on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'), read_symptom: `${T('a compris', 'understood')} « ${code(l.code)} »`,
     closed: T('a clos la visite', 'closed the visit') + (l.total != null ? ` (${money(l.total)})` : ''), confirmed: T('confirme que ça marche', 'confirms it works'),
+    renewal_sent: T(`a envoyé la proposition de renouvellement ${h(l.contract)}`, `sent the renewal proposal ${h(l.contract)}`),
+    leak_check_added: T(`a ajouté le contrôle d’étanchéité de ${h(l.machine)} à la visite ${h(l.visit)}`, `added the leak check of ${h(l.machine)} to visit ${h(l.visit)}`),
+    leak_letter_sent: T(`a envoyé la lettre de contrôle d’étanchéité pour ${h(l.machine)}`, `sent the leak check letter for ${h(l.machine)}`),
     still_broken: T('dit que c’est toujours en panne', 'says it is still broken'), approved: T('a validé la facture', 'approved the invoice') + (l.total != null ? ` (${money(l.total)})` : ''), paid: T('a marqué la facture payée', 'marked the invoice paid'),
   }[l.action] || l.action;
   return `<div><strong>${who}</strong> ${l.automatic ? '[Auto]' : ''} ${what}, ${h(l.customer)}</div>`;
@@ -762,6 +792,7 @@ const ACTIONS = {
   paid: (d) => post(d.id, 'paid'),
   open: (d) => { S.open = d.id; S.leaving = S.closing = null; },
   reserve: (d) => post(d.id, 'reserve', { on: !!d.on }),
+  follow: (d) => api('/api/follow', { kind: d.kind, id: d.id }),
   take: (d) => post(d.id, 'parts', { ref: d.ref }),
   leaving: (d) => { S.leaving = { id: d.id, minutes: S.meta.usual_trip }; },
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
@@ -791,7 +822,7 @@ const ACTIONS = {
   dismiss: () => { S.result = null; },
 };
 
-const NET = new Set(['reserve', 'liveCap', 'availability', 'cancelVisit', 'receive', 'dispatchMode', 'delay', 'send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve', 'fixpart', 'fixtime', 'caller']);  // these talk to the server
+const NET = new Set(['reserve', 'follow','liveCap', 'availability', 'cancelVisit', 'receive', 'dispatchMode', 'delay', 'send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve', 'fixpart', 'fixtime', 'caller']);  // these talk to the server
 const NAV = new Set(['enter', 'leave']);
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-home]')) { e.preventDefault(); S.customer = S.mine = null; return go('customer'); }

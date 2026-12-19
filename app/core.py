@@ -352,7 +352,7 @@ def office():
     order = dict(on_the_way=0, on_site=1, assigned=2)
     today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
     return dict(dispatch=live.office(), queue=[view(r, full=True) for r in queue], live=[view(r) for r in active], counts=counts, today=[brief(r) for r in today],
-                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY, earn=EARN,
+                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY, earn=EARN, follow=follow(),
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
 
 
@@ -411,6 +411,66 @@ def _earn():
 
 
 EARN = _earn()
+
+
+# --- Follow-ups the office sends itself: contract renewals (app/rules.py) and late legal leak checks (app/revenue.py).
+RENEWALS = rules.renewals(NOW.date(), within=90)
+FGAS = revenue.fgas_due(NOW.date())
+sent = {}  # (kind, id) -> what the office did, kept in memory like the log
+
+
+def _follow_log(kind, key, action, client, **more):
+    sent[kind, key] = action
+    log.append(dict(at=NOW.isoformat(), who="office", action=action, request=key, customer=customers.get(client, {}).get("name", client), **more))
+
+
+def follow():
+    """Renewals first by days left; leak checks first at customers a technician already visits this week (no extra trip)."""
+    name = lambda ref: customers.get(ref, {}).get("name", ref)
+    planned = {}
+    for r in requests.values():
+        if r["day"] and r["status"] in ("assigned", "waiting_part") and r["client"] not in planned:
+            planned[r["client"]] = r
+    coming = [x for x in RENEWALS if x["days_left"] >= 0]
+    renew = [dict(contract=x["contract"], customer=name(x["client"]), tier=x["tier"], price=x["price_ht"], end=x["end"].isoformat(),
+                  days_left=x["days_left"], step=x["step"], who=x["who"], source=x["source"], done=sent.get(("renewal", x["contract"])))
+             for x in coming[:12]]
+    nearby = [x for x in FGAS if x["client"] in planned]
+    rows = []
+    for x in (nearby + [x for x in FGAS if x["client"] not in planned])[:12]:
+        visit = planned.get(x["client"])
+        rows.append(dict(machine=x["machine"], customer=name(x["client"]), site=x["site"], tonnes=x["tonnes"], every=x["every_days"],
+                         last=x["last_check"] and x["last_check"].isoformat(), price=x["price_ht"], letter=x["letter"], source=x["source"],
+                         visit=visit and dict(id=visit["id"], day=visit["day"].isoformat(), slot=visit["slot"]),
+                         done=sent.get(("fgas", x["machine"]))))
+    return dict(renewals=dict(count=len(coming), total=round(sum(x["price_ht"] for x in coming)), lapsed=len(RENEWALS) - len(coming), top=renew,
+                              source="contrats_maintenance.csv, conditions_contrats_2026.md"),
+                fgas=dict(count=len(FGAS), total=round(sum(x["price_ht"] for x in FGAS)), nearby=len(nearby),
+                          nearby_total=round(sum(x["price_ht"] for x in nearby)), top=rows, source="parc_equipements.csv, grille_tarifaire_2026.md"))
+
+
+def follow_up(kind, key):
+    """The office records that it sent a renewal proposal, or added a leak check to a visit already planned. Nothing is sent by itself."""
+    if kind == "renewal":
+        x = next((x for x in RENEWALS if x["contract"] == key), None)
+        if not x:
+            raise KeyError(key)
+        _follow_log("renewal", key, "renewal_sent", x["client"], contract=key)
+    elif kind == "fgas":
+        x = next((x for x in FGAS if x["machine"] == key), None)
+        if not x:
+            raise KeyError(key)
+        visit = next((r for r in requests.values() if r["client"] == x["client"] and r["day"] and r["status"] in ("assigned", "waiting_part")), None)
+        if visit:
+            visit.setdefault("extras", [])
+            if key not in visit["extras"]:
+                visit["extras"].append(key)
+            _follow_log("fgas", key, "leak_check_added", x["client"], machine=key, visit=visit["id"], day=visit["day"].isoformat())
+        else:
+            _follow_log("fgas", key, "leak_letter_sent", x["client"], machine=key)
+    else:
+        raise ValueError("Unknown follow-up")
+    return dict(ok=True)
 
 
 def _allocate():
