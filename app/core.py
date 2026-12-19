@@ -52,9 +52,9 @@ phrases_of = defaultdict(Counter)  # (machine type, fault code) -> what customer
 
 
 def _train():
-    paris = [(r["equipement_id"], r["symptome_client"], r["code_panne"], r["compte_rendu"]) for r in B.table("interventions/interventions_idf.csv")
+    paris = [(r["equipement_id"], r["symptome_client"], r["code_panne"], r["compte_rendu"]) for r in B.read("interventions/interventions_idf.csv")
              if r["type"] == "depannage" and r["statut"] == "terminee"]
-    lyon = [(r["Matériel"], r["Panne signalée"], "", r["Observations"]) for r in B.table("interventions/interventions_lyon.csv")
+    lyon = [(r["Matériel"], r["Panne signalée"], "", r["Observations"]) for r in B.read("interventions/interventions_lyon.csv")
             if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
     cases = [(B.machines[m], text, code if code not in ("", "AUTRE") else None, report) for m, text, code, report in paris + lyon if m in B.machines]
     for m, text, code, _ in cases:

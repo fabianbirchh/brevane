@@ -18,9 +18,9 @@ import threading
 from collections import namedtuple
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "analysis"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import brevane as B  # noqa: E402
+from analysis import brevane as B  # noqa: E402  (by this name, as the rest of app/: another name loads every table twice)
 from parts import PartsModel  # noqa: E402
 from symptoms import SymptomClassifier  # noqa: E402
 

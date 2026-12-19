@@ -46,8 +46,8 @@ def _technicians():
 def _cases():
     """Finished breakdowns on a known machine whose report names a catalogue part, with the technician who went."""
     initials = _technicians()
-    paris = [r for r in B.table("interventions/interventions_idf.csv") if r["type"] == "depannage" and r["statut"] == "terminee"]
-    lyon = [r for r in B.table("interventions/interventions_lyon.csv") if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
+    paris = [r for r in B.read("interventions/interventions_idf.csv") if r["type"] == "depannage" and r["statut"] == "terminee"]
+    lyon = [r for r in B.read("interventions/interventions_lyon.csv") if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
     raw = [("PARIS", B.day(r["debut_intervention"]), r["equipement_id"], r["resultat"], r["compte_rendu"], r["technicien"], r["intervention_id"])
            for r in paris]
     raw += [("LYON", B.day(r["Date interv"]) or B.day(r["Date demande"]), r["Matériel"], r["Résultat"].replace(" ", "_"), r["Observations"],

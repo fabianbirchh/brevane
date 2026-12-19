@@ -8,6 +8,8 @@ import csv
 import json
 import math
 import re
+import sys
+import threading
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -22,10 +24,16 @@ LYON_TYPES = {"DEP": "depannage", "RETOUR": "revisite", "CTRL FLUIDE": "controle
 LYON_STATUS = {"TERMINEE": "terminee", "CLIENT ABSENT": "client_absent", "ANNULEE": "annulee"}
 
 
-def table(path):
-    """Lyon files use semicolons and a BOM; Paris files use commas."""
+def read(path):
+    """Row by row, for the big tables: the free server has 512 MB. Equal values share one string in memory.
+    Lyon files use semicolons and a BOM; Paris files use commas."""
     with open(DATA / path, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f, delimiter=";" if "_lyon" in path else ","))
+        for r in csv.DictReader(f, delimiter=";" if "_lyon" in path else ","):
+            yield {k: sys.intern(v) if v else v for k, v in r.items()}
+
+
+def table(path):
+    return list(read(path))
 
 
 def messages(path):
@@ -71,7 +79,7 @@ _by_client = collections.defaultdict(list)
 for _k in contracts:
     _by_client[_k["client_ref"]].append(_k["contrat_id"])
 _parts = collections.defaultdict(list)
-for _p in table("interventions/pieces_utilisees.csv"):
+for _p in read("interventions/pieces_utilisees.csv"):
     _parts[_p["intervention_id"]].append((_p["ref_piece"], number(_p["quantite"]) or 1))
 
 
@@ -114,15 +122,27 @@ def amount_due(v):
     return round(total, 2)
 
 
+_visits = []
+_visits_lock = threading.Lock()
+
+
 def load_visits():
+    """Every visit, worked out once and shared by all the screens: read them, do not change them."""
+    with _visits_lock:
+        if not _visits:
+            _visits.extend(_load_visits())
+    return _visits
+
+
+def _load_visits():
     visits = []
-    for r in table("interventions/interventions_idf.csv"):
+    for r in read("interventions/interventions_idf.csv"):
         visits.append(dict(
             id=r["intervention_id"], site="PARIS", client=r["client_ref"], machine=r["equipement_id"], type=r["type"],
             priority=r["priorite"], requested=r["date_demande"], started=r["debut_intervention"],
             day=day(r["debut_intervention"]) or day(r["date_demande"]), minutes=minutes(r["duree_sur_site_min"]),
             travel=minutes(r["trajet_min"]), status=r["statut"], outcome=r["resultat"], report=r["compte_rendu"], typed_on=None))
-    for r in table("interventions/interventions_lyon.csv"):
+    for r in read("interventions/interventions_lyon.csv"):
         visits.append(dict(
             id=r["N° bon"], site="LYON", client=r["Code client"], machine=r["Matériel"], type=LYON_TYPES[r["Type"]],
             priority=r["Prio"], requested=r["Date demande"], started="",
