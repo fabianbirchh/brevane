@@ -37,39 +37,53 @@ The clock is frozen at Tuesday 1 December 2026, 9:30 am, the moment of Brévane'
 
 ## How we built it with AI
 
+From Brévane's raw French data to a live app in one day. [The same chart as an image](docs/images/ai-workflow.png).
+
 ```mermaid
-%%{init: {"flowchart": {"wrappingWidth": 420, "nodeSpacing": 40, "rankSpacing": 32}}}%%
+%%{init: {"flowchart": {"wrappingWidth": 460, "nodeSpacing": 36, "rankSpacing": 44}}}%%
 flowchart TD
-  RAW["<b>DATA ROOM</b><br>20 exports, 15 interviews, 13 memos"] --> READ["<b>RESEARCH</b><br>Claude Code reads the rules and loads both sites"]
-  READ --> CHECK{{"Does our price match the real invoices?"}}
-  CHECK -- "No: review the rule" --> READ
-  CHECK -- "Yes: 98% Paris, 90% Lyon" --> PICK(["<b>Fabian and Pau</b> pick the problem and the idea"])
-  PICK --> TEST{{"Does it work on visits it has not seen?"}}
-  TEST -- "No: drop the claim" --> PICK
-  TEST -- "Yes: missing part in our top 3, 71%" --> PLAN["<b>ARCHITECTURE</b><br>Claude Code: one plan, the API, who owns each file"]
-  PLAN --> F["<b>FABIAN</b><br>Claude Code<br>Screens, server, report reader,<br>parts model, invoice export"]
-  PLAN --> P["<b>PAU</b><br>Claude Code and Codex<br>Who goes, distances, van kit,<br>invoice and payment rules"]
-  F --> QA{{"<b>QA</b><br>Automated tests, Codex reviews, full path in a browser"}}
+  RAW["<b>BRÉVANE'S RAW DATA</b><br>20 exports, 15 interviews and 13 memos, in French"]
+  RAW --> READ["<b>1 · RESEARCH</b><br>Claude Code with Opus 5.5 reads the interviews<br>and writes the Python that loads Paris and Lyon"]
+  READ --> CHECK{{"Do our prices match the real invoices?"}}
+  CHECK -- "No: reread the rule" --> READ
+  CHECK -- "Yes: 98% in Paris,<br>90% in Lyon" --> PICK(["<b>Fabian and Pau</b> choose the problem and the idea"])
+  PICK --> TEST{{"Does the idea work on visits it has not seen?"}}
+  TEST -- "No: drop it" --> PICK
+  TEST -- "Yes: the missing part<br>is in our top 3, 71%" --> PLAN["<b>2 · ARCHITECTURE</b><br>Claude Code with Fable 5.2 writes one plan:<br>the API and who owns each file"]
+  PLAN --> SPLIT["<b>3 · CODING</b><br>Two people in parallel, one branch per task"]
+  SPLIT --> F["<b>Fabian</b> with Claude Code<br>Screens, server, parts model,<br>AI report reader"]
+  SPLIT --> P["<b>Pau</b> with Claude Code and Codex<br>Dispatcher, van kit,<br>invoice and payment rules"]
+  F --> QA{{"<b>4 · TESTING</b><br>Automated tests, Codex reviews Claude's code,<br>full path in a browser"}}
   P --> QA
-  QA -- "Fails: fix" --> PLAN
-  QA -- "Works: push to main" --> LIVE["<b>DEPLOYMENT</b><br>Render publishes each push"]
+  QA -- "Fails: back to its branch" --> SPLIT
+  QA -- "Passes: merge to main" --> LIVE["<b>5 · DEPLOYMENT</b><br>Render publishes every push to main"]
 
   classDef person fill:#171719,stroke:#171719,color:#ffffff
   classDef gate fill:#e5352b,stroke:#e5352b,color:#ffffff
   classDef step fill:#f1f0ec,stroke:#b9b8b2,color:#171719
   class PICK person
   class CHECK,TEST,QA gate
-  class RAW,READ,PLAN,F,P,LIVE step
+  class RAW,READ,PLAN,SPLIT,F,P,LIVE step
 ```
 
-**Black:** people decide. **Red:** a check that can send the work back. **Grey:** a step of the work.
+**Black:** people decide. **Red:** a check that can send the work back. **Grey:** work done with an AI coding agent.
 
-| Model or tool | Where | Used for |
-|---|---|---|
-| Claude Opus 5.5 | Claude Code | Loading the data, the figures, the dispatcher, the report reader, the invoice export, the learning loop |
-| Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
-| Codex | Coding agent | Code reviews of the dispatcher and the rules, and part of the live dispatch and stock work |
-| Claude Haiku 5.5 | Inside the app | Reading short texts with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
+### Which model, and why
+
+| Model or tool | Where | Used for | Why this one |
+|---|---|---|---|
+| Claude Fable 5.2 | Claude Code | The plan, its review against the rules, the parts model, the first screens | The decisions that cost the most if they are wrong |
+| Claude Opus 5.5 | Claude Code | Loading the data, the figures and most of the code: three commits in four | Quick, reliable changes on many branches at once |
+| Codex | Coding agent | Reviews of the dispatcher and the rules, and part of the live dispatch | A second model finds what the first one missed |
+| Claude Haiku 5.5 | Inside the app | Reading the technician's sentence and the customer's own words | Short texts with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
+
+Most commit messages name the model that helped write the change.
+
+### How we kept AI honest
+
+1. **Code calculates every figure** from the raw exports ([`analysis/figures.py`](analysis/figures.py)). No number comes from a model's answer. Our price rules reproduce 98% of the real invoices in Paris and 90% in Lyon.
+2. **Every claim is tested on visits the model has not seen.** The missing part is in our top 3 for 71% of 1,898 such visits, and for 28% once the parts are shuffled ([model card](docs/model.md)).
+3. **Nothing is merged unchecked.** 89 automated tests follow a request to its payment, Codex reviews Claude's code, and we walk the full path in a browser.
 
 ## What AI does inside the app
 
