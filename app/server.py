@@ -65,6 +65,8 @@ def _change(path, body):
         if "auto" in body:
             core.live.auto = body["auto"] is True
         return dict(auto=core.live.auto)
+    if path == "/api/follow":
+        return core.follow_up(body["kind"], body["id"])
     if path == "/api/requests":
         req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
                           body.get("days", []), body.get("slots", []), body.get("by", "customer"))

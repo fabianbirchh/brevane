@@ -14,7 +14,7 @@ from app import revenue, rules
 # Our assumptions, editable on screen: the share of each base figure the app turns into money.
 CAPTURE = dict(unbilled=0.9, lyon_parts=0.8, warranty=0.9, renewals=0.25, prospects=0.10, fgas=0.20, van_kit=0.5)
 # Where the app stands on each lever: on a screen, worked out in code but not shown yet, or still to build.
-STATUS = dict(unbilled="screen", lyon_parts="screen", prospects="screen", van_kit="screen", renewals="code", fgas="code", warranty="todo")
+STATUS = dict(unbilled="screen", lyon_parts="screen", prospects="screen", van_kit="screen", renewals="screen", fgas="screen", warranty="todo")
 
 WARRANTY_MONTHS = {"Polarys": 24, "Glacéo": 24, "Vulcane": 24, "Frigonord": 12, "Thermaline": 12, "Inoxa": 12, "Kalda": 12}
 CONSUMABLES = {"FLUID", "FILTR", "JOINT", "SONDE", "THERM", "CONTA", "CONDO"}
