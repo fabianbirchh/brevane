@@ -31,6 +31,17 @@ class Million(unittest.TestCase):
         self.assertEqual(self.by["prospects"]["base"], round(g["revenue_contract"] - g["revenue_per_visit"]))
         self.assertLess(self.by["prospects"]["base"], g["fees"])
 
+    def test_first_vans_of_the_new_kit_fit_under_the_spending_limit(self):
+        from app import kit
+        s, sites = self.by["van_kit"]["switch"], {x["name"]: x for x in kit.proposal()["sites"]}
+        self.assertEqual(s["cost"], sum(x["switch_buy"] for x in sites.values()))
+        self.assertGreater(s["cost"], s["limit"])  # all the vans at once need approval
+        site = sites[s["first"]["site"]]
+        van = site["switch_buy"] / site["vans"]
+        self.assertGreater(s["first"]["vans"], 0)
+        self.assertLessEqual(s["first"]["cost"], s["limit"])
+        self.assertGreater(s["first"]["cost"] + van, s["limit"])  # one more van would not fit
+
     def test_cash_is_kept_out_of_the_yearly_levers(self):
         self.assertEqual({c["key"] for c in self.s["cash"]}, {"to_bill", "overdue"})
         self.assertFalse({"to_bill", "overdue"} & set(self.by))
