@@ -245,3 +245,9 @@ details summary { cursor: pointer; font-size: 14px; color: var(--soft); } detail
 .to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
 @media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }
 .trust { margin-top: 8px; display: grid; gap: 4px; justify-items: start; }
+/* Where the €1M can come from (impact.js) */
+.impact-total { font-size: 32px; }
+.impact-bar { height: 10px; border-radius: 6px; background: var(--mist); overflow: hidden; }
+.impact-bar span { display: block; height: 100%; background: var(--ink); }
+.impact-cash { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.impact-cash .num { font-size: 24px; }

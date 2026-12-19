@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import threading
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +15,7 @@ import core
 import export
 import learning
 import report
+from app import million
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
@@ -119,6 +121,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/million":
+            # Historical data only, computed once (warmed at start): no need for the live request lock.
+            return self._api(million.summary, lock=False)
         if m := re.fullmatch(r"/api/export/(paris|lyon)", url.path):
             with core.lock:
                 name, body = export.invoices(core.requests, m[1].upper(), core.NOW.date(), core.B.machines)
@@ -143,8 +148,13 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+# A browser opens about seven connections at once; the default queue of 5 made Windows reset or stall some of them.
+ThreadingHTTPServer.request_queue_size = 64
+
+
 if __name__ == "__main__":
     learning.start()
+    threading.Thread(target=million.summary, daemon=True).start()  # about 10 s once, so the €1M page opens at once
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
