@@ -79,7 +79,9 @@ const LEVEL = { senior: ['senior', 'senior'], 'confirmé': ['confirmé', 'experi
 // The planner writes its reasons in English; this says them in the language of the screen.
 function reason(t) {
   let m;
+  if (/^arrives before the customer's choice/.test(t)) return T('Arrive au moment choisi par le client', 'Arrives when the customer asked');
   if ((m = t.match(/^arrives before the (.+?) promise/))) return T(`Arrive dans le délai promis de ${m[1]}`, `Arrives within the promised time (${m[1]})`);
+  if (/^late for the customer's choice/.test(t)) return T('Arrive après le moment choisi par le client', 'Arrives later than the customer asked');
   if ((m = t.match(/^late for the (.+?) promise/))) return T(`Arrive après le délai promis de ${m[1]}`, `Arrives later than the promised time (${m[1]})`);
   if ((m = t.match(/^has (.+) in the van$/))) {
     const names = m[1].replace(/([A-Z]+-[A-Z]+-\d+) \(\d+%\)/g, (_, ref) => partName((S.meta.catalogue.find((p) => p.ref === ref) || {}).name || ref));
@@ -222,6 +224,11 @@ function costLine(t) {
 }
 const guessLine = (f) => (f.code || !f.text.trim() ? '' : f.guess === undefined ? T('Nous lisons…', 'Reading…') : f.guess
   ? `${T('Nous comprenons : ', 'We understand: ')}<strong>${code(f.guess)}</strong>` : T('Nous transmettons vos mots au bureau tels quels.', 'We pass your words to the office as they are.'));
+// The visits the customer accepts that have not started yet. No choice means any.
+const windowsOf = (days, slots) => (days.length ? days : S.meta.days).flatMap((d) => (slots.length ? slots : S.meta.slots).map((s) => ({ start: `${d}T${s.slice(0, 5)}:00`, end: `${d}T${s.slice(6)}:00` }))).filter((w) => w.start > S.meta.now);
+const slotGone = (f, s) => !windowsOf(f.days, [s]).length;
+const choiceLine = (f, by) => ((f.days.length || f.slots.length) && windowsOf(f.days, f.slots).every((w) => w.end > by)
+  ? `<p class="hint" role="status">${T('C’est plus tard que notre promesse', 'This is later than our promise')} (${dayName(by)}, ${hour(by)}). ${T('Nous suivrons votre choix.', 'We will follow your choice.')}</p>` : '');
 // Four questions, one open at a time. An answered one folds into a line the customer can reopen.
 function reportForm(d, f, call) {
   const m = d.machines.find((x) => x.id === f.machine);
@@ -243,7 +250,8 @@ function reportForm(d, f, call) {
       .map(([k, label]) => `<button class="pick" aria-pressed="${f.priority === k}" data-act="priority" data-p="${k}"><span class="grow"><strong>${label}</strong><br><span class="faint">${T('Visite avant ', 'Visit before ')}${dayName(m.promise[k].by)}, ${hour(m.promise[k].by)}</span></span>${k === 'P1' ? prioTag(k) : ''}</button>`).join('')}</div>`,
     () => `<p class="hint">${T('Ne choisissez rien pour une visite dès que possible.', 'Pick nothing for a visit as soon as possible.')}</p>
       <div class="chips">${S.meta.days.map((x) => `<button class="chip" aria-pressed="${f.days.includes(x)}" data-act="day" data-d="${x}">${dayName(x)}</button>`).join('')}</div>
-      <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}">${slot(x)}</button>`).join('')}</div>
+      <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}"${slotGone(f, x) ? ' disabled' : ''}>${slot(x)}</button>`).join('')}</div>
+      ${choiceLine(f, m.promise[f.priority].by)}
       <p class="cost">${call ? `<strong>${T('À dire au client :', 'Tell the customer:')}</strong> ` : ''}${costLine(m.terms)}</p>
       <button class="btn big" data-act="send">${call ? T('Enregistrer la demande', 'Save the request') : T('Envoyer la demande', 'Send the request')}</button>`,
   ];
@@ -708,7 +716,7 @@ const ACTIONS = {
   priority: (d) => { S.form.priority = d.p; S.form.step = S.opened = 4; },
   step: (d) => { S.form.step = S.opened = Number(d.n); },
   notify: async () => { await Notification.requestPermission(); },
-  day: (d) => { S.form.days = toggle(S.form.days, d.d); },
+  day: (d) => { const f = S.form; f.days = toggle(f.days, d.d); f.slots = f.slots.filter((s) => !slotGone(f, s)); },
   slot: (d) => { S.form.slots = toggle(S.form.slots, d.s); },
   send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, read_by: f.code ? null : f.readBy, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
