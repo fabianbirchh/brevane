@@ -14,12 +14,16 @@ const LEVER = () => ({
   unbilled: [T('Visites faites, jamais facturées', 'Visits done, never billed'), T('La visite est facturée à la clôture ; le bureau voit celles qui approchent des six semaines.', 'The visit is billed when it is closed; the office sees those nearing six weeks.')],
   lyon_parts: [T('Pièces posées à Lyon, non facturées', 'Parts fitted in Lyon, not charged'), T('Le compte rendu est lu et chaque pièce citée va sur la facture, ou en doute pour le bureau.', 'The report is read and each part it names goes on the invoice, or to the office as a doubt.')],
   warranty: [T('Garanties fabricant non réclamées', 'Manufacturer warranties not claimed'), T('À faire : repérer à la visite la machine encore sous garantie et préparer la demande au fabricant (60 jours).', 'To build: spot at the visit a machine still under warranty and prepare the claim to the maker (60 days).')],
-  renewals: [T('Contrats qui échoient sans renouvellement', 'Contracts lapsing without renewal'), T('Chaque contrat qui finit a son étape de relance ; le bureau marque la proposition envoyée.', 'Each contract nearing its end gets its reminder step; the office marks the proposal sent.')],
+  renewals: [T('Contrats qui échoient sans renouvellement', 'Contracts lapsing without renewal'), T('Les étapes de relance sont calculées (app/rules.py) ; pas encore à l’écran.', 'The reminder steps are worked out (app/rules.py); not on screen yet.')],
   prospects: [T('Nouveaux contrats', 'New contracts'), T('L’offre est imprimée sur la facture des clients qui auraient payé moins avec un contrat. Gain mesuré l’année suivante : contrat moins paiement à la visite, pas la cotisation entière.', 'The offer is printed on the invoice of customers who would have paid less with a contract. Gain measured on the next year: contract minus paying per visit, not the whole fee.')],
-  fgas: [T('Contrôles d’étanchéité obligatoires en retard', 'Legal leak checks overdue'), T('La lettre est prête ; chez les clients déjà visités cette semaine, le contrôle s’ajoute à la visite, sans trajet en plus.', 'The letter is ready; at customers already visited this week, the check is added to that visit, with no extra trip.')],
+  fgas: [T('Contrôles d’étanchéité obligatoires en retard', 'Legal leak checks overdue'), T('La lettre au client est rédigée par le code (app/revenue.py) ; pas encore à l’écran.', 'The letter to the customer is written by code (app/revenue.py); not on screen yet.')],
   van_kit: [T('Kit du camion : retours évités', 'Van kit: return visits avoided'), T('Même budget par camion, d’autres pièces : des heures de technicien libérées, qui ne rapportent que si elles vont à du travail facturé.', 'Same budget per van, different parts: technician hours freed, worth money only if they go to billable work.')],
 });
 const SCREEN = () => ({ money: T('Factures', 'Invoices'), visits: T('Visites', 'Visits'), parts: T('Pièces', 'Parts'), plan: T('Planning', 'Plan') });
+// The kit is the only lever that asks for money first: its one-off cost against the limit, and a first step that fits under it.
+const switchLine = (s) => `<br><span>${T(`Pour changer les ${s.vans} camions : ${money0(s.cost)} une fois, non déduits du montant annuel. Au-delà de ${money0(s.limit)}, il faut l’accord du tribunal.`,
+  `To switch all ${s.vans} vans: ${money0(s.cost)} once, not taken off the yearly figure. Above ${money0(s.limit)} it needs court approval.`)}${s.first.vans ? ` <strong>${T(`Commencer par ${plural(s.first.vans, 'camion', 'camions')} à ${s.first.site} : ${money0(s.first.cost)}.`,
+  `Start with ${plural(s.first.vans, 'van', 'vans')} in ${s.first.site}: ${money0(s.first.cost)}.`)}</strong>` : ''}</span>`;
 
 function impactTotal() {
   return I.data.levers.reduce((a, l) => a + l.base * I.rate[l.key], 0);
@@ -33,7 +37,7 @@ function viewImpact() {
   if (!d || !S.meta) return `<div class="desk">${skeleton(1, 'title')}${skeleton(3, 'tall')}</div>`;
   const n0 = (x) => Math.round(x).toLocaleString(locale()), total = impactTotal();
   const base = (l) => l.unit === 'hours' ? `${n0(l.count)} h<br><span class="faint">${money0(l.base)}</span>` : `${money0(l.base)}<br><span class="faint">${n0(l.count)}</span>`;
-  const rows = d.levers.map((l) => `<tr><td><strong>${LEVER()[l.key][0]}</strong><br><span class="faint">${LEVER()[l.key][1]}</span><br><span class="faint">${T('Base : ', 'Base: ')}${h(l.how)} · ${h(l.source)}</span></td>
+  const rows = d.levers.map((l) => `<tr><td><strong>${LEVER()[l.key][0]}</strong><br><span class="faint">${LEVER()[l.key][1]}</span><br><span class="faint">${T('Base : ', 'Base: ')}${h(l.how)} · ${h(l.source)}</span>${l.switch ? switchLine(l.switch) : ''}</td>
     <td class="r nw num">${base(l)}</td>
     <td class="r nw"><input class="impactrate" type="number" min="0" max="100" step="5" data-key="${l.key}" value="${Math.round(100 * I.rate[l.key])}" aria-label="${T('Part captée', 'Share captured')}" style="width:4.5em"> %</td>
     <td class="r nw num"><strong id="imp-${l.key}">${money0(l.base * I.rate[l.key])}</strong></td>
