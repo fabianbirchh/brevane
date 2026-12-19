@@ -33,7 +33,7 @@ Two breakdowns are prepared beforehand: one written and ready to send, and anoth
 
 ## Close (slide 8, contract in hand)
 
-90 days in Lyon, €4,900. If we don't find at least that much work you would have lost, you pay nothing. **Sign on Monday.** Sitôt. Said. Done.
+This is for all of Brévane. We start where it leaks the most: 90 days in Lyon, €4,900, and you pay only if it works. Then Paris joins: €39 per technician a month, and you can stop any month. **Sign on Monday.** Sitôt. Said. Done.
 
 ## Questions: the parts model
 
@@ -86,18 +86,19 @@ Two breakdowns are prepared beforehand: one written and ready to send, and anoth
 
 ## Questions: the contract
 
-**In 20 seconds:** 90 days in Lyon, for €4,900. You pay only if Sitôt finds at least €4,900 of work you would not have invoiced. If not, you owe nothing. The [offer](proposal/sitot-proposal.pdf) is one page.
+**In 20 seconds:** One agreement for both sites, in two steps. First, 90 days in Lyon for €4,900: you pay only if Sitôt finds at least that much work you would not have invoiced. Then Lyon and Paris, at €39 per technician a month. The [offer](proposal/sitot-proposal.pdf) is one page.
 
 | Question | Answer |
 |---|---|
 | Why €4,900? | Lyon loses about €38,000 every 90 days. We ask for one euro in eight. |
-| Why Lyon? | It has three quarters of the loss, and it still works on paper. |
+| Why start in Lyon? | It has three quarters of the loss, and it still works on paper. |
+| What does Paris get? | €48,704 a year it never invoices, fewer wasted trips and shorter routes. It joins on 12 April, if Brévane says yes. |
 | How do you measure it? | Work that Sitôt flags as not invoiced, and Brévane then invoices. Invoices sent, not cash received. |
-| Can they sign under court protection? | It's under the €10,000 limit and needs no hiring. Extending to Paris needs the administrator's approval. |
-| What happens after? | €39 per technician a month, only if they want. Lyon is about €700 a month, both sites €2,400. |
-| What if they want to stop? | Any time, at no cost. |
+| Can they sign under court protection? | Step one is under the €10,000 limit and needs no hiring. Step two needs the administrator's approval. |
+| What does step two cost? | €39 per technician a month: €2,418 for the 62 technicians, about €29,000 a year. |
+| What if they want to stop? | Step one, any time, at no cost. Step two, any month. |
 | Who owns the data? | Brévane. We delete it within 30 days of the end. |
-| What do they have to do? | Give us their data, one contact person, and a report after each visit. |
+| What do they have to do? | Give us their data, one contact person per site, and a report after each visit. |
 | Is it legally ready? | It's a draft. A lawyer should review it before anyone signs. |
 
 ## If we go blank
