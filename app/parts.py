@@ -5,13 +5,24 @@ combination has little history it leans on (symptom, brand) and then on the bran
 There is no AI model here, only counts, so every suggestion traces back to past visits.
 """
 from collections import Counter, defaultdict
+from threading import RLock
 
 
 class PartsModel:
     def __init__(self, strength=8):
+        self._lock = RLock()
+        self._confirmed = {}
         self.strength = strength  # visits a narrow level needs before it outweighs the broader one
         self.used = [defaultdict(Counter) for _ in range(3)]
         self.seen = [Counter() for _ in range(3)]
+
+    def __deepcopy__(self, memo):
+        from copy import deepcopy
+        clone = type(self)(self.strength)
+        with self._lock:
+            for field in ("seen", "used", "_confirmed"):
+                setattr(clone, field, deepcopy(getattr(self, field), memo))
+        return clone
 
     @staticmethod
     def _levels(symptom, kind, brand):
@@ -19,13 +30,47 @@ class PartsModel:
 
     def learn(self, symptom, kind, brand, part):
         """Add one finished breakdown. `part` is None when no part was needed."""
+        with self._lock:
+            self._record(symptom, kind, brand, (part,) if part else ())
+
+    def _record(self, symptom, kind, brand, parts):
         for level, key in enumerate(self._levels(symptom, kind, brand)):
             self.seen[level][key] += 1
-            if part:
-                self.used[level][key][part] += 1
+            self.used[level][key].update(parts)
+
+    def confirm(self, visit_id, symptom, kind, brand, parts):
+        """One confirmed breakdown, counting each reference once. Retries are local to this instance."""
+        if not visit_id or isinstance(parts, str):
+            raise ValueError("Provide a visit ID and a list of part references")
+        refs = tuple(sorted(set(parts)))
+        if any(not isinstance(ref, str) or not ref.strip() for ref in refs):
+            raise ValueError("Invalid part reference")
+        case = (symptom, kind, brand, refs)
+        with self._lock:
+            if visit_id in self._confirmed:
+                if self._confirmed[visit_id] != case:
+                    raise ValueError("Visit already confirmed with different details")
+                return dict(applied=False, before=None, after=self.suggest(symptom, kind, brand))
+            before = self.suggest(symptom, kind, brand)
+            self._record(*case)
+            self._confirmed[visit_id] = case
+            return dict(applied=True, before=before, after=self.suggest(symptom, kind, brand))
+
+    def forget(self, symptom, kind, brand, part):
+        """Take back one breakdown added with learn(), as if it had never been there."""
+        with self._lock:
+            for level, key in enumerate(self._levels(symptom, kind, brand)):
+                for counts, item in [(self.seen[level], key)] + ([(self.used[level][key], part)] if part else []):
+                    counts[item] -= 1
+                    if counts[item] <= 0:
+                        del counts[item]
 
     def suggest(self, symptom, kind, brand, top=3):
         """Most likely parts as (reference, share of similar past breakdowns that needed it)."""
+        with self._lock:
+            return self._rank(symptom, kind, brand, top)
+
+    def _rank(self, symptom, kind, brand, top):
         keys = self._levels(symptom, kind, brand)
         candidates = set().union(*(self.used[level][key] for level, key in enumerate(keys)))
         scored = []

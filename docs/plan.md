@@ -123,7 +123,7 @@ What it is worth: this brings cash in sooner. It does not raise the yearly resul
 
 | Decision | How | Who has the last word |
 |---|---|---|
-| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`); AI model when it is unsure | Customer picks from the list; office can change it |
+| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`); Claude Haiku 5.5 (`app/report.py`) when it meets words it does not know, in any language | Customer sees the fault before sending and can pick another from the list |
 | Which parts to load | Counts over past breakdowns with the same symptom, machine type and brand (`app/parts.py`) | Technician |
 | Where the part is | November stock count of vans and warehouses | Technician |
 | Who goes | Scores distance, part, level and workload (`app/dispatch.py`) | Office |
@@ -193,7 +193,7 @@ A better kit works, but filling 62 vans costs about €250,000 and Brévane cann
 A doubtful invoice stays in the office. The customer can confirm that the machine works, but is not asked to pay until a person has corrected or approved it.
 
 ### How it learns
-Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing. The technician's screen shows the change.
+Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing, and a repair the customer reports as still broken is forgotten. The return visit that fixes it is learned instead. One breakdown is one case, however many visits it takes. The technician's screen shows the change.
 
 The office can open a replay of the 24 months (`app/learning.py`, screen `#learn`). Each month the model first answers breakdowns it has not seen, then learns from them. Next to it run models that stopped learning after 1, 3 and 12 months. The server works it out when it starts.
 
@@ -202,6 +202,7 @@ The office can open a replay of the 24 months (`app/learning.py`, screen `#learn
 | Question | Result |
 |---|---|
 | Can the missing part be predicted? | It was in our top 3 in **71%** of 1,898 stalled breakdowns the model had not seen. A fixed kit per brand gets 38% |
+| Would another kind of AI do better? | Not that we found. A neural network gets 70.1% against our 71.4%, a tie. Claude Haiku gets 30% without Brévane's history. All tests in [model.md](model.md) |
 | Does it work in both sites? | 71% Paris, 73% Lyon |
 | Does it improve with history? | 58% with one month of history, 71% with eighteen |
 | Does it know when it may be wrong? | Yes, in three levels. From June to November, high reliability found the part 76% of the time, medium 68%, low 65% (only 109 visits) |
@@ -211,6 +212,7 @@ The office can open a replay of the 24 months (`app/learning.py`, screen `#learn
 
 ### What we must not claim
 - **That each retraining is a big jump.** With 18 months already learned, retraining every month gives 71.7% against 71.4%. The loop shows its worth against a model trained once and left alone: 71.5% against 63.5% if it stopped after 3 months, and 68.6% after 12. Always say which one we compare with.
+- **That we beat neural networks or LLMs.** We tied with one small network and tried one LLM with one prompt.
 - **That it diagnoses.** Two breakdowns in three need no part. We show odds and the technician decides.
 - **Minutes saved on the road.** Travel time in this data does not change with distance. We can quote estimated kilometres, as an estimate.
 - **That we fix the debt.** We chase visit invoices: 89% of the overdue invoices but 29% of the money.
@@ -291,7 +293,7 @@ flowchart LR
 | `app/rules.py` | Contract, invoice line by line, doubts, where the part is, payment steps, contract offers and renewals | Done (Pau), checked by `analysis/rules_check.py`. The app uses its payment steps; where the part is and the invoice on screen still come from `core.py` |
 | `app/revenue.py` | Visits not billed yet, contract offer on the invoice, leak-check letters, how each customer pays and the collection queue | Done (Pau), checked by `analysis/revenue_check.py`. The office screen uses the collection queue; the rest is not on a screen yet |
 | `app/export.py` | Invoices as a file with Sage's columns for Paris and EBP's for Lyon | Done; importing it into Sage or EBP is not tested |
-| `app/report.py` | Technician's sentence to parts, minutes and outcome | Done and tested with the real model |
+| `app/report.py` | Technician's sentence to parts, minutes and outcome; customer's words to a fault code when the classifier is not sure | Done and tested with the real model |
 | `app/server.py` | API and pages | Working and online (Fabian) |
 | `app/static/` | One page with the three screens and the learning screen: `index.html`, `app.js`, `learn.js`, `app.css`. French, with an English switch | Working and online (Fabian) |
 
@@ -304,7 +306,7 @@ Agreed first, so we can work at the same time.
 | `GET /api/customers` | Customer | Example customers of both sites, or a search by name with `?q=` |
 | `GET /api/customers/{ref}` | Customer | Their machines, contract and open requests |
 | `POST /api/requests` | Customer, office | New request: machine, symptom or text, slots |
-| `POST /api/understand` | Customer | The fault code behind the customer's own words, by our classifier |
+| `POST /api/understand` | Customer | The fault code behind the customer's own words, by our classifier or, when it is not sure, by the AI model |
 | `GET /api/office` | Office | Requests to schedule, visits of the day, awaited parts, invoices to review and to collect, and the log |
 | `GET /api/technicians` | Technician | Technicians of both sites with their visits |
 | `GET /api/requests/{id}` | All | One request with likely parts and recommended technicians |

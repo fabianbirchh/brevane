@@ -220,7 +220,7 @@ function costLine(t) {
   const pay = billed.length ? T(` À votre charge : ${list(billed)}. Prix hors taxes.`, ` You pay: ${list(billed)}. Prices exclude VAT.`) : T(' Rien à payer pour cette visite.', ' Nothing to pay for this visit.');
   return covered + pay;
 }
-const guessLine = (f) => (f.code || !f.text.trim() || f.guess === undefined ? '' : f.guess
+const guessLine = (f) => (f.code || !f.text.trim() ? '' : f.guess === undefined ? T('Nous lisons…', 'Reading…') : f.guess
   ? `${T('Nous comprenons : ', 'We understand: ')}<strong>${code(f.guess)}</strong>` : T('Nous transmettons vos mots au bureau tels quels.', 'We pass your words to the office as they are.'));
 // Four questions, one open at a time. An answered one folds into a line the customer can reopen.
 function reportForm(d, f, call) {
@@ -276,7 +276,7 @@ function customerCard(r) {
   const bell = !['received', 'assigned', 'waiting_part'].includes(r.status) || !('Notification' in window) ? ''
     : Notification.permission === 'granted' ? `<p class="faint">${T('Vous serez prévenu sur cet appareil.', 'You will be notified on this device.')}</p>`
     : Notification.permission === 'default' ? `<button class="link" data-act="notify">${T('Me prévenir sur cet appareil quand le technicien part', 'Notify me on this device when the technician leaves')}</button>` : '';
-  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${track(r)}${body}${bell}</article>`;
+  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${track(r)}${body}${bell}${liveDispatch.cancel(r)}</article>`;
 }
 // Tell the customer on their device when their visit moves on, if they asked for it.
 function announce(r) {
@@ -306,6 +306,8 @@ function viewOffice() {
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
       ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : o.counts.owed ? `${plural(o.counts.owed, T('nouvelle', 'new'), T('nouvelles', 'new'))}, ${o.late.count.toLocaleString(locale())} ${T('en retard', 'overdue')} (${money0(o.late.total)})` : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
+    ${liveDispatch.panel(o.dispatch)}
+    ${scenarios.panel()}
     ${body}
     <button class="pick to-learn" data-role="impact"><span class="grow"><strong>${T('D’où peut venir le million d’euros', 'Where the €1M a year can come from')}</strong><br><span class="faint">${T('Chaque levier, sa base dans les données et notre hypothèse', 'Each lever, its base in the data and our assumption')}</span></span><span aria-hidden="true">→</span></button>
     <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
@@ -354,7 +356,32 @@ function officeParts(o, found) {
   return `<section class="stack"><div><h2>${T('Pièces attendues', 'Awaited parts')}</h2>
     <p class="hint">${T(`${o.stuck.length} visites de la semaine attendent une pièce. Pour ${found.length}, la pièce est déjà dans un magasin ou un camion de Brévane : inutile d’attendre la livraison. Réservez-la et le technicien voit où la prendre.`, `${o.stuck.length} visits this week are waiting for a part. For ${found.length} of them the part is already in a Brévane warehouse or van: no need to wait for the delivery. Reserve it and the technician sees where to take it.`)}</p></div>
     ${table([T('Client', 'Customer'), T('Pièce', 'Part'), T('Où elle est', 'Where it is'), T('Visite prévue', 'Planned visit'), T('Urgence', 'Urgency'), ''],
-      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}</section>`;
+      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}
+    ${vanKit()}</section>`;
+}
+// Van kit (app/kit.py): the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
+function vanKit() {
+  const k = S.kit;
+  if (!k) { if (!S.kitAsked) { S.kitAsked = true; api('/api/kit').then((x) => { S.kit = x; render(true); }, () => { S.kitAsked = false; }); } return skeleton(2); }
+  S.kitRate = S.kitRate || Object.fromEntries(k.sites.map((s) => [s.site, s.labour]));
+  const pct = (x) => `${Math.round(x * 100)} %`, n0 = (x) => x.toLocaleString(locale());
+  const hours = k.sites.reduce((a, s) => a + s.hours_year, 0), visits = k.sites.reduce((a, s) => a + s.avoided_year, 0);
+  const parts = (list) => list.map((p) => `<tr><td>${h(partName(p.name))}<br><span class="faint">${h(p.ref)}</span></td><td class="r nw">${money(p.price)}</td><td class="r">${p.uses}</td><td class="faint">${h(p.source)}</td></tr>`).join('');
+  const head = [T('Pièce', 'Part'), '>' + T('Prix d’achat', 'Purchase price'), '>' + T('Poids', 'Weight'), T('Source', 'Source')];
+  return `<div class="stack"><h2>${T('Kit du camion : même budget, autres pièces', 'Van kit: same budget, different parts')}</h2>
+    <p class="hint">${T(`Le kit de 2019 est le même dans les 62 camions : ${k.current_refs} références, ${money0(k.budget)} par camion. Nous gardons ce budget et choisissons, par site, les pièces les plus utilisées par euro. Une panne bloquée faute de pièce compte ${k.stall_weight} fois. Choisi sur les visites avant le 1er juin 2026, mesuré sur ${h(k.window)}, que le calcul n’a pas vu.`,
+      `The 2019 kit is the same in all 62 vans: ${k.current_refs} references, ${money0(k.budget)} a van. We keep that budget and choose, per site, the parts used most per euro. A breakdown stalled for a part counts ${k.stall_weight} times. Chosen on visits before 1 June 2026, measured on ${h(k.window)}, which it had not seen.`)}</p>
+    ${table(['', '>' + T('Kit 2019', '2019 kit'), '>' + T('Kit proposé', 'Proposed kit')], k.sites.flatMap((s) => [
+      `<tr><td colspan="3"><strong>${h(s.name)}</strong></td></tr>`,
+      `<tr><td>${T('Pannes bloquées faute de pièce, pièce dans le camion', 'Breakdowns stalled for a part, part in the van')}<br><span class="faint">${T(`sur ${n0(s.now.stalled_n)}`, `of ${n0(s.now.stalled_n)}`)}</span></td><td class="r num">${pct(s.now.stalled)}</td><td class="r num"><strong>${pct(s.new.stalled)}</strong></td></tr>`,
+      `<tr><td>${T('Pièces nécessaires présentes dans le camion', 'Needed parts already in the van')}</td><td class="r num">${pct(s.now.all)}</td><td class="r num">${pct(s.new.all)}</td></tr>`,
+      `<tr><td>${T('Coût par camion, une unité de chaque', 'Cost a van, one unit of each')}</td><td class="r num">${money0(k.budget)}</td><td class="r num">${money0(s.cost)} · ${s.refs} ${T('réf.', 'refs')}</td></tr>`]))}
+    <div class="card stack"><p><strong class="num">≈ ${n0(visits)}</strong> ${T('retours évités par an', 'return visits avoided a year')} · <strong class="num">≈ ${n0(hours)} h</strong> ${T('de technicien', 'of technician time')} · <strong class="num" id="kit-eur">≈ ${money0(k.sites.reduce((a, s) => a + s.hours_year * S.kitRate[s.site], 0))}</strong> ${T('par an, estimation', 'a year, estimated')}</p>
+      <div class="chips">${k.sites.map((s) => `<label class="faint">${h(s.name)}, € / h <input class="kitrate" type="number" min="0" step="1" data-site="${s.site}" value="${S.kitRate[s.site]}" style="width:5em"></label>`).join(' ')}</div>
+      <p class="faint">${T(`Hypothèses : une panne dont la pièce est dans le camion se répare à la première visite ; une unité de chaque pièce ; ${k.hours_per_return} h par retour (8 900 h pour 5 744 retours, trajets de Paris seulement : un minimum) ; l’heure vaut le tarif de main-d’œuvre (grille_tarifaire_2026.md), modifiable. Aucun achat en plus : seul le contenu change.`,
+        `Assumptions: a breakdown whose part is in the van is fixed on the first visit; one unit of each part; ${k.hours_per_return} h a return visit (8,900 h for 5,744 return visits, Paris travel only: a floor); an hour is worth the labour list price (grille_tarifaire_2026.md), editable. Nothing more to buy: only what is loaded changes.`)} ${T('Sources : ', 'Sources: ')}${h(k.source)}.</p></div>
+    ${k.sites.map((s) => `<details><summary>${h(s.name)}${T(' : ', ': ')}${T(`${s.added.length} pièces à ajouter, ${s.removed.length} à retirer`, `${s.added.length} parts to add, ${s.removed.length} to take out`)}</summary>
+      <h3>${T('À ajouter', 'Add')}</h3>${table(head, [parts(s.added)])}<h3>${T('À retirer', 'Take out')}</h3>${table(head, [parts(s.removed)])}</details>`).join('')}</div>`;
 }
 // A doubtful visit: what the technician wrote, what is unclear, and the parts and minutes to correct. Each change recalculates the invoice.
 function reviewVisit(r, v, i) {
@@ -429,9 +456,11 @@ function detail(r) {
       <span class="tag">${T('À visiter avant ', 'Visit before ')}${dayName(r.deadline)}, ${hour(r.deadline)}</span></div>
     <div class="card stack"><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${parts(r)}</div>
     <div><h2>${T('Qui envoyer', 'Who to send')}</h2><p class="hint">${T('Trois propositions, la meilleure d’abord. Vous décidez.', 'Three proposals, best first. You decide.')}</p></div>
+    ${liveDispatch.delivery(r)}
     ${(r.proposals || []).map((p, i) => `<div class="card ${i ? '' : 'best'}"><div class="between"><div><h3>${h(p.name)} <span class="faint">${T(...(LEVEL[p.level] || [p.level, p.level]))}</span></h3>
         <p class="soft">${dayName(p.day)}, ${slot(p.slot)}</p></div>
-        <button class="btn ${i ? 'ghost' : ''}" data-act="assign" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>
+        <button class="btn ${i ? 'ghost' : ''}" data-act="assign" data-move="${h(p.move?.id)}" data-owner="${h(p.hold?.owner)}" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}">${T('Envoyer', 'Send')} ${h(p.name.split(' ')[0])}</button></div>
+        ${liveDispatch.tags(p)}
         <ul class="reasons why">${p.reasons.filter((x) => x[0]).map((x) => `<li class="${x[0] > 0 ? '' : 'minus'}" title="${x[0] > 0 ? '+' : ''}${x[0]} points">${h(reason(x[1]))}</li>`).join('')}</ul></div>`).join('')
       || `<div class="empty">${T('Aucun technicien libre sur ces créneaux.', 'No technician is free in these slots.')}</div>`}
   </section>`;
@@ -439,13 +468,16 @@ function detail(r) {
 function logLine(l) {
   const who = { customer: T('Le client', 'The customer'), office: T('Le bureau', 'The office'), technician: T('Le technicien', 'The technician'), ai: T('L’IA', 'The AI') }[l.who];
   const what = {
+    cancelled: T('annule la demande','cancels the request'), received_part: T('livraison','delivery')+' '+h(l.part),
+    rescheduled: T('reporte la visite','reschedules the visit')+' '+h(l.day)+' '+h(l.slot),
+    delay: T('signale un retard de ', 'reports an overrun of ') + l.minutes + ' min', reassigned: T('remplace par ', 'reassigns to ') + h(l.tech),
     created: l.who === 'office' ? T('a noté une demande par téléphone', 'noted a request by phone') : T('a envoyé une demande', 'sent a request'), assigned: T('a envoyé ', 'sent ') + h(l.tech || ''), loaded: T('a chargé ', 'loaded ') + h(l.part || ''),
     reserved: T(`a réservé ${h(l.part)} pour ${h(l.tech)}`, `reserved ${h(l.part)} for ${h(l.tech)}`), released: T(`a annulé la réservation de ${h(l.part)}`, `released ${h(l.part)}`),
-    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'),
+    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'), read_symptom: `${T('a compris', 'understood')} « ${code(l.code)} »`,
     closed: T('a clos la visite', 'closed the visit') + (l.total != null ? ` (${money(l.total)})` : ''), confirmed: T('confirme que ça marche', 'confirms it works'),
     still_broken: T('dit que c’est toujours en panne', 'says it is still broken'), approved: T('a validé la facture', 'approved the invoice') + (l.total != null ? ` (${money(l.total)})` : ''), paid: T('a marqué la facture payée', 'marked the invoice paid'),
   }[l.action] || l.action;
-  return `<div><strong>${who}</strong> ${what}, ${h(l.customer)}</div>`;
+  return `<div><strong>${who}</strong> ${l.automatic ? '[Auto]' : ''} ${what}, ${h(l.customer)}</div>`;
 }
 
 // --- Technician
@@ -498,12 +530,13 @@ function visitCard(r) {
   } else if (S.closing && S.closing.id === r.id) act = closingForm(r);
   else if (r.status === 'assigned') act = `<button class="btn big" data-act="leaving" data-id="${r.id}">${T('En route', 'On my way')}</button>`;
   else if (r.status === 'on_the_way') act = `<p class="soft center">${T('Le client attend votre arrivée vers ', 'The customer expects you at about ')}<strong>${hour(r.eta)}</strong></p><button class="btn big" data-act="arrive" data-id="${r.id}">${T('Je suis arrivé', 'I have arrived')}</button>`;
-  else if (r.status === 'on_site') act = `<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
+  else if (r.status === 'on_site') act = `${liveDispatch.delay(r)}<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
   return `<article class="card stack"${fresh(r)}>
     <div class="between"><strong class="num">${slot(r.slot)}</strong><span>${prioTag(r.priority)} <span class="tag">${T(...(KIND[r.kind] || KIND.depannage))}</span></span></div>
     <div><h3>${h(c.name)}</h3><a class="faint" href="${map}" target="_blank" rel="noopener">${h(addr)}</a></div>
     <div><p>${machine(r.machine)}</p><p class="soft">${symptom(r)}</p>${said(r)}</div>
     ${track(r)}
+    ${liveDispatch.stock(r)}
     ${r.kind !== 'preventive' && !(S.closing && S.closing.id === r.id) ? parts(r, r.status === 'assigned') : ''}
     ${act}</article>`;
 }
@@ -642,7 +675,15 @@ function go(role) {
   return refresh(true).finally(() => progress(false));
 }
 const toggle = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
-const post = (id, action, body) => api(`/api/requests/${id}/${action}`, body || {});
+const post = async (id, action, body) => {
+  const result = await api(`/api/requests/${id}/${action}`, body || {});
+  if (result.error) {
+    window.alert(T('Visite modifiee. Verifiez le planning.', 'Visit changed. Check the latest schedule.'));
+    await refresh(true);
+    throw new Error(result.error);
+  }
+  return result;
+};
 
 // The office corrects one visit of a doubtful invoice; the server calculates it again.
 const fix = (d, change) => { const v = S.office.billed.find((r) => r.id === d.id).visits[d.v]; change(v); return post(d.id, 'invoice', { visit: Number(d.v), minutes: v.minutes, parts: v.used }); };
@@ -660,7 +701,7 @@ const ACTIONS = {
   notify: async () => { await Notification.requestPermission(); },
   day: (d) => { S.form.days = toggle(S.form.days, d.d); },
   slot: (d) => { S.form.slots = toggle(S.form.slots, d.s); },
-  send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, read_by: f.code ? null : f.readBy, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
   pick: (d) => { S.pick = d.id; },
   tab: (d) => { S.tab = d.tab; if (S.call) ACTIONS.endcall(); },
@@ -669,11 +710,12 @@ const ACTIONS = {
   caller: async (d) => { S.call.mine = await api('/api/customers/' + d.ref); },
   site: (d) => { S.vsite = d.site || null; },
   approve: (d) => post(d.id, 'invoice'),
+  ...liveDispatch.actions,
   fixpart: (d) => fix(d, (v) => { v.used = v.used.some((p) => p.ref === d.ref) ? v.used.filter((p) => p.ref !== d.ref) : [...v.used, { ref: d.ref, qty: (v.missing.find((n) => n.refs.includes(d.ref)) || {}).qty || 1 }]; }),
   fixtime: (d) => fix(d, (v) => { v.minutes = Math.max(15, v.minutes + Number(d.by)); }),
   assign: async (d) => {
-    const r = await post(d.id, 'assign', { tech: d.tech, day: d.day, slot: d.slot });
-    if (r.error) return;  // the slot was taken meanwhile: the office sees the new proposals
+    const r = await liveDispatch.actions.assign(d);
+    if (!r || r.error) return;  // the slot was taken meanwhile: the office sees the new proposals
     S.tech = d.tech; S.open = d.id; S.techs = []; S.day = []; S.leaving = S.closing = S.result = null;  // the technician's screen opens on this visit
   },
   paid: (d) => post(d.id, 'paid'),
@@ -682,8 +724,8 @@ const ACTIONS = {
   take: (d) => post(d.id, 'parts', { ref: d.ref }),
   leaving: (d) => { S.leaving = { id: d.id, minutes: S.meta.usual_trip }; },
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
-  go: async (d) => { await post(d.id, 'travel', { action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
-  arrive: (d) => post(d.id, 'travel', { action: 'arrive' }),
+  go: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
+  arrive: (d) => post(d.id, 'travel', { tech: S.tech, action: 'arrive' }),
   closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
   dictate: (d) => { if (mic) mic.stop(); else listen(d.id); },
   read: async (d) => {
@@ -708,7 +750,7 @@ const ACTIONS = {
   dismiss: () => { S.result = null; },
 };
 
-const NET = new Set(['reserve', 'send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve', 'fixpart', 'fixtime', 'caller']);  // these talk to the server
+const NET = new Set(['reserve', 'liveCap', 'availability', 'cancelVisit', 'receive', 'dispatchMode', 'delay', 'send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read', 'approve', 'fixpart', 'fixtime', 'caller']);  // these talk to the server
 const NAV = new Set(['enter', 'leave']);
 document.addEventListener('click', async (e) => {
   if (e.target.closest('[data-home]')) { e.preventDefault(); S.customer = S.mine = null; return go('customer'); }
@@ -719,6 +761,10 @@ document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled || el.classList.contains('busy')) return;
   const act = el.dataset.act;
+  if (Object.hasOwn(scenarios.actions, act)) {
+    await scenarios.actions[act](el.dataset);
+    return render(true);
+  }
   if (!NET.has(act) && !NAV.has(act)) { ACTIONS[act](el.dataset); return render(true); }
   if (NAV.has(act)) S.quiet = true;
   el.classList.add('busy'); progress(true);
@@ -726,17 +772,23 @@ document.addEventListener('click', async (e) => {
 });
 let guessing = 0;
 document.addEventListener('input', async (e) => {
+  if (e.target.matches('.kitrate')) {  // update the euros in place: a re-render would take the focus away
+    S.kitRate[e.target.dataset.site] = Math.max(0, Number(e.target.value) || 0);
+    document.getElementById('kit-eur').textContent = '≈ ' + money0(S.kit.sites.reduce((a, s) => a + s.hours_year * S.kitRate[s.site], 0));
+    return;
+  }
   if (e.target.id === 'text') {
     const f = S.form, had = !!f.text.trim();
-    f.text = e.target.value; f.code = null;
-    if (had !== !!f.text.trim() || document.querySelector('.chip[data-act=code][aria-pressed=true]')) { f.guess = undefined; render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    f.text = e.target.value; f.code = null; f.guess = undefined; f.readBy = null;
+    const line = document.getElementById('guess'); if (line) line.innerHTML = guessLine(f);
+    if (had !== !!f.text.trim() || document.querySelector('.chip[data-act=code][aria-pressed=true]')) { render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
     clearTimeout(guessing);
     if (f.text.trim()) guessing = setTimeout(async () => {
       const text = f.text, x = await api('/api/understand', { machine: f.machine, text }).catch(() => null);
-      if (!x || text !== S.form.text) return;
-      S.form.guess = x.code;
-      const g = document.getElementById('guess'); if (g) g.innerHTML = guessLine(S.form);
-    }, 350);
+      if (f !== S.form || text !== f.text) return;
+      f.guess = x ? x.code : null; f.readBy = x && x.by;
+      const g = document.getElementById('guess'); if (g) g.innerHTML = guessLine(f); else render(true);  // already on the next question
+    }, 600);
   }
   if (e.target.id === 'said') S.closing.text = e.target.value;
   if (e.target.id === 'vq') {

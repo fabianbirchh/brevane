@@ -244,22 +244,25 @@ class WorkflowTests(unittest.TestCase):
     def test_reserved_unit_leaves_the_stock_until_released(self):
         first, second = self.request(), self.request()
         ref = next(iter(core.B.catalogue))
-        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+        # One unit in the company, for the office (core.warehouse) and for the live dispatch (dispatcher.stock) alike.
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)), \
+                patch.dict(core.dispatcher.stock, {"PARIS": {ref: 1}, "LYON": {}}):
             for req in (first, second):
                 req.update(waiting=True, need=ref)
             with self.assertRaises(ValueError):
                 core.reserve(first)  # nobody is going yet
-            for req in (first, second):
-                core.assign(req, *self.choice(req))
-            core.reserve(second)
-            core.reserve(second)  # a double click takes one unit
+            core.assign(first, *self.choice(first))  # the live dispatch sets the only unit aside for it
+            self.assertEqual(core.proposals(second), [])  # so it promises no visit to the second customer
+            core.reserve(first)  # the office makes that unit firm
+            core.reserve(first)  # a double click takes one unit
             self.assertEqual(core.warehouse[ref]["PARIS"], 0)
+            self.assertIsNone(first["hold"])
             found = {r["id"]: r["found"] for r in core.awaited()}
-            self.assertIsNone(found[first["id"]])
-            self.assertTrue(found[second["id"]]["reserved"])
+            self.assertIsNone(found[second["id"]])
+            self.assertTrue(found[first["id"]]["reserved"])
             with self.assertRaises(ValueError):
-                core.reserve(first)
-            core.reserve(second, False)
+                core.reserve(second)  # not scheduled, and no unit left
+            core.reserve(first, False)
             self.assertEqual(core.warehouse[ref]["PARIS"], 1)
 
     def test_reserved_part_returns_to_stock_only_if_not_used(self):
@@ -358,3 +361,107 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.load(req, ref)
         self.assertTrue(req["waiting"])
+
+    def odds(self, req):
+        m = core.B.machines[req["machine"]]
+        return core.parts_model.suggest(req["code"], m["type"], m["marque"], 999)
+
+    def test_still_broken_forgets_the_failed_repair(self):
+        req = self.request()
+        before, seen = self.odds(req), deepcopy(core.parts_model.seen)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 60)
+        self.assertNotEqual(self.odds(req), before)
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+        self.assertEqual(core.parts_model.seen, seen)
+        self.assertTrue(core.learning.view(core.requests)["live"][0]["forgotten"])
+
+    def test_still_broken_forgets_the_part_named_on_the_first_visit(self):
+        req = self.request()
+        before = self.odds(req)
+        self.visit(req)
+        core.close(req, "piece_a_commander", [(before[0][0], 1)], 60)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 60)
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+        self.visit(req)
+        core.close(req, "resolu", [], 60)
+        core.confirm(req, False)  # a second failure must not forget twice
+        self.assertEqual(self.odds(req), before)
+
+    def test_failed_repair_is_not_learned_when_its_invoice_is_approved(self):
+        req = self.request()
+        before = self.odds(req)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 540)  # over eight hours: the office checks it
+        core.confirm(req, False)
+        core.approve(req)
+        self.assertEqual(self.odds(req), before)
+
+    def test_a_part_never_seen_is_forgotten_completely(self):
+        req = self.request()
+        before = self.odds(req)
+        new = next(ref for ref in core.B.catalogue if ref not in dict(before))
+        self.visit(req)
+        core.close(req, "resolu", [(new, 1)], 60)
+        self.assertIn(new, dict(self.odds(req)))
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+
+    def repair(self, req, outcome, part=None, minutes=60):
+        self.visit(req)
+        core.close(req, outcome, [(part, 1)] if part else [], minutes)
+
+    def once(self, req, part):
+        """The odds if the model had learned this breakdown once, with this part."""
+        m, model = core.B.machines[req["machine"]], deepcopy(core.parts_model)
+        model.learn(req["code"], m["type"], m["marque"], part)
+        return model.suggest(req["code"], m["type"], m["marque"], 999)
+
+    def test_return_visit_teaches_the_part_that_worked(self):
+        req = self.request()
+        (wrong, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "resolu", wrong)
+        core.confirm(req, False)
+        self.repair(req, "resolu", right)
+        core.confirm(req, True)
+        self.assertEqual(self.odds(req), expected)
+        live = core.learning.view(core.requests)["live"]
+        self.assertEqual([(x["part"], x["forgotten"], x["back"]) for x in live], [(wrong, True, False), (right, False, True)])
+
+    def test_unresolved_visit_then_return_visit_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "non_resolu")
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_part_ordered_then_fitted_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "piece_a_commander", part)
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_another_part_on_the_return_visit_replaces_the_one_ordered(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered)
+        self.repair(req, "resolu", right)
+        self.assertEqual(self.odds(req), expected)
+        self.assertFalse(core.learning.view(core.requests)["live"][0]["failed"])
+
+    def test_first_visit_approved_late_does_not_replace_the_repair(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered, 540)  # over eight hours: the office checks it
+        self.repair(req, "resolu", right)
+        core.approve(req)
+        self.assertEqual(self.odds(req), expected)
