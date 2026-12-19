@@ -87,7 +87,8 @@ def slot_window(on, slot):
 
 
 class Dispatcher:
-    def __init__(self, schedule=True, weights=None):
+    def __init__(self, schedule=True, weights=None, locate=None):
+        self.locate = locate
         self.weights = {**WEIGHTS, **(weights or {})}
         staff = _table("rh/salaries.csv")
         self.techs = {r["matricule"]: dict(id=r["matricule"], name=f"{r['prenom']} {r['nom']}", site=SITES[r["site"]],
@@ -178,20 +179,28 @@ class Dispatcher:
             return None, before
         return km(p, x) + km(x, n) - km(p, n), before
 
-    def _pickup(self, tech, on, slot, request, before):
+    def _pickup(self, tech, on, slot, request, before, locations):
         """One likely part, one provisional handoff. A colleague must confirm the rendezvous."""
         site = self.techs[tech]["site"]
         origin, dest = self.geo.get(before), self.geo.get(request["client"])
         if request.get("part_ready") or not origin or not dest:
             return None
         for ref, probability in sorted(request.get("parts", []), key=lambda x: -x[1]):
-            if probability <= 0 or self.van[tech].get(ref, 0) > 0:
+            if probability <= 0 or locations[ref][0]:
                 return None
             places = []
-            if self.stock[site].get(ref, 0) > 0:
+            # The server may inject rules.locate. Its results supersede the November export.
+            sources = locations[ref][1]
+            if sources is not None:
+                warehouse = any(p["where"] == "site's warehouse" and p["quantity"] > 0 for p in sources)
+                peers = {p["tech"] for p in sources if p["where"] == "colleague's van" and p["quantity"] > 0}
+            else:
+                warehouse = self.stock[site].get(ref, 0) > 0
+                peers = {t for t in self.techs if self.van[t].get(ref, 0) > 0}
+            if warehouse:
                 places.append((DEPOT[site], None))
             for peer, data in self.techs.items():
-                if (peer == tech or data["site"] != site or self.van[peer].get(ref, 0) <= 0
+                if (peer == tech or data["site"] != site or peer not in peers
                         or self.roster.get((peer, on.isoformat())) != "travail"):
                     continue
                 jobs = self.booked.get((peer, on), {}).get(slot, [])
@@ -292,7 +301,13 @@ class Dispatcher:
             add(W["on_time"], f"arrives before the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
         else:
             add(0, f"late for the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
-        in_van = [(ref, p) for ref, p in request.get("parts", []) if self.van[t["id"]].get(ref, 0) > 0]
+        locations = {}
+        for ref, _ in request.get("parts", []):
+            sources = self.locate(ref, t["site"], t["id"]) if self.locate else None
+            own = (any(p["where"] == "own van" and p["quantity"] > 0 for p in sources)
+                   if sources is not None else self.van[t["id"]].get(ref, 0) > 0)
+            locations[ref] = (own, sources)
+        in_van = [(ref, p) for ref, p in request.get("parts", []) if locations[ref][0]]
         if in_van:
             add(W["part_in_van"] * sum(p for _, p in in_van), "has " + ", ".join(f"{ref} ({p:.0%})" for ref, p in in_van) + " in the van")
         elif request.get("parts"):
@@ -310,7 +325,7 @@ class Dispatcher:
         if load:
             add(W["per_visit"] * load, f"{load} visit(s) already that day")
         d, start = self.detour(t["id"], on, slot, request["client"])
-        pickup = self._pickup(t["id"], on, slot, request, start) if d is not None else None
+        pickup = self._pickup(t["id"], on, slot, request, start, locations) if d is not None else None
         if pickup:
             d += pickup["extra_km"]
             place = pickup["peer"] or pickup["at"]
@@ -330,7 +345,7 @@ class Dispatcher:
             if req.get("pickup"):
                 pickup = req["pickup"]
                 point = self.geo[pickup["at"]]
-                distance = km(self.geo[here], point)
+                distance = km(self.geo.get(here), point) or 0
                 legs.append(dict(slot=slot, pickup=pickup, km=round(distance, 1), point=point))
                 total += distance
                 here = pickup["at"]

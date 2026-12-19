@@ -104,12 +104,17 @@ def office(engine, site):
 
 
 def export():
+    from analysis.replay import replan
+    from .route_map import export_map
+
     engine = Dispatcher()
     panels = "".join(f'<section id="{site}">' + "".join(office(engine, site)) + "</section>" for site in SITES.values())
     template = Path(__file__).with_name("dispatch_demo.html").read_text(encoding="utf8")
     target = Path("dist/dispatch.html")
     target.parent.mkdir(exist_ok=True)
     target.write_text(template.replace("<!-- panels -->", panels), encoding="utf8")
+    proposed, _, _ = replan()
+    export_map(engine, proposed, target.with_name("routes.html"))
     print(target.resolve())
 
 

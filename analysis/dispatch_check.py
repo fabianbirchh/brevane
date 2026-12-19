@@ -8,31 +8,11 @@ straight line times 1.3, starting and ending at the site: the data has no real r
 """
 import sys
 from collections import Counter
-from datetime import date, datetime
+from pathlib import Path
 
-from brevane import DATA, table, coverage
-
-sys.path.insert(0, str(DATA.parent / "app"))
-from dispatch import COLD, Dispatcher
-
-rows = table("interventions/interventions_planifiees.csv")
-site = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
-
-# Who did the first visit, for return visits. Lyon signs with initials: kept only when they name one technician.
-first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv")}
-lyon_initials = Counter(r["initiales"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux")
-by_initials = {r["initiales"]: r["matricule"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux" and lyon_initials[r["initiales"]] == 1}
-first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in table("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
-
-
-def request(r):
-    on = date.fromisoformat(r["date_prevue"])
-    return dict(id=r["planif_id"], site=site[r["agence"]], client=r["client_ref"], label=r["client_nom"], machine=r["equipement_id"],
-                priority=r["priorite"], requested=datetime(on.year, on.month, on.day, 7, 0), plan=coverage(r["client_ref"], r["equipement_id"], on),
-                part_ready=r["statut"] == "planifiee", status=r["statut"], type=r["type"],
-                parts=[(r["piece_attendue"], 1.0)] if r["piece_attendue"] else [], slots=[r["creneau_prevu"]], day=on,
-                origin_tech=first_tech.get(r["intervention_origine"]),
-                source="interventions_planifiees.csv")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.dispatch import COLD, Dispatcher
+from analysis.replay import first_tech, rows, site, replan, original as real
 
 
 def total_km(d):
@@ -51,30 +31,9 @@ def summary(d, assigned):
 
 # --- What the office planned
 office = Dispatcher(schedule=True)
-real = {r["planif_id"]: r["technicien"] for r in rows}
 before = summary(office, real)
 
 # --- What dispatch.py proposes, most urgent first
-def replan(weights=None):
-    ours = Dispatcher(schedule=False, weights=weights)
-    mine = {}
-    for r in rows:
-        if r["statut"] == "en_cours":
-            ours.book(r["technicien"], date.fromisoformat(r["date_prevue"]), r["creneau_prevu"], request(r))
-            mine[r["planif_id"]] = r["technicien"]
-    unplaced = []
-    for q in ours.queue([request(r) for r in rows if r["statut"] != "en_cours"]):
-        best = ours.candidates(q, [q["day"]], top=1)
-        if not best:
-            unplaced.append(q["id"])
-            mine[q["id"]] = real[q["id"]]  # nobody free in that slot: keep the office's choice
-            ours.book(real[q["id"]], q["day"], q["slots"][0], q)
-            continue
-        ours.book(best[0]["tech"], q["day"], q["slots"][0], dict(q, pickup=best[0]["pickup"]))
-        mine[q["id"]] = best[0]["tech"]
-    return ours, mine, unplaced
-
-
 ours, mine, unplaced = replan()
 after = summary(ours, mine)
 
