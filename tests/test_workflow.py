@@ -409,3 +409,110 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(new, dict(self.odds(req)))
         core.confirm(req, False)
         self.assertEqual(self.odds(req), before)
+
+    def repair(self, req, outcome, *parts, minutes=60):
+        self.visit(req)
+        core.close(req, outcome, [(part, 1) for part in parts], minutes)
+
+    def once(self, req, *parts):
+        """The odds if the model had learned this breakdown once, with these parts."""
+        m, model = core.B.machines[req["machine"]], deepcopy(core.parts_model)
+        model.learn(req["code"], m["type"], m["marque"], *parts)
+        return model.suggest(req["code"], m["type"], m["marque"], 999)
+
+    def test_return_visit_teaches_the_part_that_worked(self):
+        req = self.request()
+        (wrong, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "resolu", wrong)
+        core.confirm(req, False)
+        self.repair(req, "resolu", right)
+        core.confirm(req, True)
+        self.assertEqual(self.odds(req), expected)
+        live = core.learning.view(core.requests)["live"]
+        self.assertEqual([(x["parts"], x["forgotten"], x["back"]) for x in live], [([wrong], True, False), ([right], False, True)])
+
+    def test_unresolved_visit_then_return_visit_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "non_resolu")
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_part_ordered_then_fitted_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "piece_a_commander", part)
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_another_part_on_the_return_visit_replaces_the_one_ordered(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered)
+        self.repair(req, "resolu", right)
+        self.assertEqual(self.odds(req), expected)
+        self.assertFalse(core.learning.view(core.requests)["live"][0]["failed"])
+
+    def test_first_visit_approved_late_does_not_replace_the_repair(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered, minutes=540)  # over eight hours: the office checks it
+        self.repair(req, "resolu", right)
+        core.approve(req)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_every_part_of_a_repair_is_learned_and_forgotten(self):
+        req = self.request()
+        before, model = self.odds(req), core.parts_model
+        counts = deepcopy((model.seen, model.needed))
+        first, last = before[0][0], before[-1][0]
+        expected = self.once(req, first, last)
+        self.repair(req, "resolu", first, last, first)  # the same part on two lines counts once
+        self.assertEqual(self.odds(req), expected)
+        shown = {x["ref"]: x for x in req["visits"][0]["learned"]}
+        for ref in (first, last):
+            self.assertGreater(dict(self.odds(req))[ref], dict(before)[ref])
+            self.assertGreater(shown[ref]["after"], shown[ref]["before"])  # shown even outside the top three
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+        self.assertEqual((model.seen, model.needed), counts)
+
+    def test_return_visit_adds_the_part_nobody_had_ordered(self):
+        req = self.request()
+        (ordered, _), (extra, _) = self.odds(req)[:2]
+        expected = self.once(req, ordered, extra)
+        self.repair(req, "piece_a_commander", ordered)
+        self.repair(req, "resolu", ordered, extra)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_two_parts_in_one_breakdown_count_as_one_that_needed_parts(self):
+        one, two = self.request(), self.request()
+        (a, _), (b, _) = self.odds(one)[:2]
+        m, model = core.B.machines[one["machine"]], core.parts_model
+        key = one["code"], m["type"], m["marque"]
+        self.assertAlmostEqual(model.no_part(*key), 1 - sum(p for _, p in self.odds(one)))  # the history has one part at most
+        with_one, with_two = deepcopy(model), deepcopy(model)
+        with_one.learn(*key, a)
+        with_two.learn(*key, a, b)
+        self.assertEqual(with_one.no_part(*key), with_two.no_part(*key))
+        self.assertEqual(with_one.trust(*key)[1], with_two.trust(*key)[1])
+
+    def test_every_part_survives_a_restart(self):
+        import tempfile
+        from app.live_state import State
+        fresh, req = deepcopy(core.parts_model), self.request()
+        (a, _), (b, _) = self.odds(req)[:2]
+        self.repair(req, "resolu", a, b)
+        learned = self.odds(req)
+        with tempfile.TemporaryDirectory() as folder, patch.multiple(core.live, spent=None, absent=None, deliveries=None, auto=None, cap=None):
+            core.live.spent, core.live.absent, core.live.deliveries = core.Counter(), set(), core.Counter()
+            state = State(core, Path(folder) / "live.json")
+            state.save()
+            core.parts_model = fresh
+            state.restore()
+            self.assertEqual(self.odds(core.requests[req["id"]]), learned)

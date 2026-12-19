@@ -63,8 +63,8 @@ def _train():
             codes_of[m["type"]][code] += 1
             phrases_of[m["type"], code][text.strip()] += 1
     for m, text, code, report in cases:
-        part = next((p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue), None)
-        parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], part)
+        parts = [p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue]
+        parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], *parts)
     return len(cases)
 
 
@@ -176,7 +176,7 @@ def no_part_share(req):
     m = B.machines.get(req["machine"])
     if req["need"] or not m or req["kind"] != "depannage":
         return None
-    return round(max(0.0, 1 - sum(p for _, p in parts_model.suggest(req["code"], m["type"], m["marque"], 999))), 3)
+    return round(parts_model.no_part(req["code"], m["type"], m["marque"]), 3)
 
 
 def reliability(req):
@@ -526,15 +526,22 @@ def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
         _note("technician", "arrived", req)
 
 
-def _learn(req, kind, part, forget=False):
-    """One more case for the parts model, or one taken back, and how the odds moved. Without a known symptom there is nothing sound to learn."""
+def _learn(req, visit, forget=False):
+    """One more case for the parts model, or one taken back, with every part it used, and how the odds moved: the top three and
+    the parts used. Without a known symptom there is nothing sound to learn."""
     m = B.machines.get(req["machine"])
-    if not m or kind != "depannage" or not req["code"]:
+    if not m or visit["kind"] not in ("depannage", "revisite") or not req["code"]:
         return None
-    before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-    (parts_model.forget if forget else parts_model.learn)(req["code"], m["type"], m["marque"], part)
-    after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-    return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+    key, refs = (req["code"], m["type"], m["marque"]), [p["ref"] for p in visit["used"]]
+    before = dict(parts_model.suggest(*key, 999))
+    (parts_model.forget if forget else parts_model.learn)(*key, *refs)
+    after = dict(parts_model.suggest(*key, 999))
+    shown = dict.fromkeys([*list(after)[:3], *refs])
+    return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(after.get(ref, 0), 4)) for ref in shown]
+
+
+def _unlearn(req, visit):
+    visit["forgotten"], visit["learned"] = _learn(req, visit, forget=True), None
 
 
 def heard(req, result):
@@ -581,7 +588,13 @@ def _finalize_visit(req, visit):
     if visit["outcome"] == "non_resolu" or visit["missing"] or visit.get("failed"):
         return
     if all(ref in B.catalogue for ref in refs):
-        visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
+        # One breakdown is one case, however many visits it takes. The repair that worked replaces the parts an earlier visit asked for.
+        taught = next((v for v in req["visits"] if v["learned"] is not None), None)
+        if taught:
+            if visit["outcome"] != "resolu" or not refs or {p["ref"] for p in taught["used"]} == set(refs):
+                return
+            _unlearn(req, taught)
+        visit["learned"] = _learn(req, visit)
 
 
 def close(req, outcome, used, minutes, text=""):
@@ -631,7 +644,7 @@ def confirm(req, works):
         for v in req["visits"]:  # the repair did not work: take back what it taught, and teach nothing if its invoice is approved later
             v["failed"] = True
             if v["learned"] is not None:
-                v["forgotten"], v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None, forget=True), None
+                _unlearn(req, v)
         req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[],
                    need=None, waiting=False, loaded=[])
         _note("customer", "still_broken", req)

@@ -5,6 +5,7 @@
 import json
 import os
 import re
+import threading
 from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +15,7 @@ import core
 import export
 import learning
 import report
+from app import million
 from app.scenarios import snapshot
 from app import kit as van_kit
 from app.live_state import State
@@ -164,6 +166,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/million":
+            # Historical data only, computed once (warmed at start): no need for the live request lock.
+            return self._api(million.summary, lock=False)
         if url.path == "/api/scenarios":
             # The replay uses only the historical export. Never hold the live request lock here.
             compress = "gzip" in [s.strip() for s in self.headers.get("Accept-Encoding", "").split(",")]
@@ -204,8 +209,10 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     learning.start()
     van_kit.proposal()  # 1-2 s once, so the office's van kit card opens at once
+    threading.Thread(target=million.summary, daemon=True).start()  # about 10 s once, so the €1M page opens at once
     state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
     state.restore()
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
+    ThreadingHTTPServer.request_queue_size = 128  # Python allows 5 waiting connections: a few people opening the app at once got a blank page
     ThreadingHTTPServer((os.environ.get("SITOT_HOST", "0.0.0.0"), port), Handler).serve_forever()
