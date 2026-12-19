@@ -13,6 +13,7 @@ const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<'
 const api = (path, body) => fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => { S.offline = false; return r.json(); }, (e) => { S.offline = true; throw e; });
 const locale = () => (S.lang === 'fr' ? 'fr-FR' : 'en-GB');
 const money = (x) => new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }).format(x);
+const money0 = (x) => new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(Math.round(x));  // whole euros
 const dayName = (iso) => new Date(iso).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
 const hour = (iso) => iso.slice(11, 16);
 const slot = (s) => s.replace('-', ' – ');
@@ -302,7 +303,7 @@ function viewOffice() {
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
-      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : `${money(Math.round(o.late.total)).replace(/[.,]00/, '')} ${T('en retard', 'overdue')}`, o.counts.review)}
+      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
     ${liveDispatch.panel(o.dispatch)}
     ${scenarios.panel()}
@@ -373,7 +374,7 @@ function officeMoney(o) {
   const STEP_WHY = { first: T('aucun rappel envoyé', 'no reminder sent yet'), second: T('un rappel déjà envoyé', 'one reminder already sent'),
     formal: T('deux rappels déjà envoyés', 'two reminders already sent'), lawyer: T('trois relances ou plus déjà envoyées', 'three or more already sent') };
   const PAYER = { 'at risk': T('À risque', 'At risk'), 'slow but pays': T('Paie en retard', 'Pays late'), 'pays on time': T('Paie à temps', 'Pays on time'), 'new customer': T('Nouveau client', 'New customer') };
-  const n0 = (x) => x.toLocaleString(locale()), euros = (x) => money(Math.round(x)).replace(/[.,]00/, '');
+  const n0 = (x) => x.toLocaleString(locale()), euros = money0;
   const nextStep = (x) => `${x.step === 'wait' ? T(`Rien avant le ${dayName(x.on)}`, `Nothing until ${dayName(x.on)}`) : STEP_NAME[x.step]}${x.person ? `<br><span class="faint">${x.chain ? T('Chaîne : une personne décide', 'Chain: a person decides') : T('Une personne décide', 'A person decides')}</span>` : ''}`;
   const billCard = (r) => {
     const v = bill(r), review = v.invoice.status === 'to_review';
@@ -398,7 +399,26 @@ function officeMoney(o) {
       <div><h3>${T('À appeler en premier', 'Call these first')}</h3><p class="hint">${T('Classées par argent en jeu : montant × part des factures semblables, en retard il y a trois mois, toujours impayées. C’est une estimation.', 'Ordered by money at risk: amount × share of similar invoices, overdue three months ago, that are still unpaid. It is an estimate.')}</p></div>
       ${table([T('Facture', 'Invoice'), T('Client', 'Customer'), '>' + T('Montant TTC', 'Amount incl. VAT'), '>' + T('Risque d’impayé', 'Risk of non-payment'), '>' + T('Jours de retard', 'Days late'), '>' + T('Relances', 'Reminders sent'), T('Étape suivante', 'Next step')],
         L.top.map((x) => `<tr><td class="nw">${h(x.number)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${x.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${PAYER[x.profile].toLowerCase()}</span></td><td class="r">${money(x.amount)}</td><td class="r">${pct(x.chance)}</td><td class="r">${x.late}</td><td class="r">${x.reminders}</td><td>${nextStep(x)}</td></tr>`))}
-      <p class="faint">${T('Les 12 premières. Source : ', 'The first 12. Source: ')}${h(L.source)}</p></section>`;
+      <p class="faint">${T('Les 12 premières. Source : ', 'The first 12. Source: ')}${h(L.source)}</p></section>
+    ${earnMoney(o.earn, n0, euros)}`;
+}
+// Money already earned and not billed yet, and customers a contract would have saved money (app/revenue.py).
+function earnMoney(e, n0, euros) {
+  if (!e) return '';
+  const U = e.unbilled, O = e.offers, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
+  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, `${d} days`)}</span>`;
+  return `<section class="stack"><div><h2>${T('Visites faites, pas encore facturées', 'Visits done, not billed yet')}</h2>
+      <p class="hint">${T(`${n0(U.count)} visites, ${euros(U.total)} HT, encore facturables : après ${U.limit} jours, une visite n’est jamais facturée. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}), ce n’est plus le délai normal. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`,
+        `${n0(U.count)} visits, ${euros(U.total)} excl. VAT, can still be billed: after ${U.limit} days a visit is never billed. ${n0(U.late)} have waited over a week (${euros(U.late_total)}), longer than the normal delay. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`)}</p></div>
+      ${table([T('Visite', 'Visit'), T('Client', 'Customer'), T('Faite le', 'Done on'), '>' + T('Montant HT', 'Amount excl. VAT'), '>' + T('Reste pour facturer', 'Left to bill')],
+        U.top.map((x) => `<tr><td class="nw">${h(x.visit)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${site(x.site)}</span></td><td class="nw">${dayName(x.day)}</td><td class="r">${money(x.amount)}</td><td class="r">${left(x.days_left)}</td></tr>`))}
+      <p class="faint">${T('Les 12 plus urgentes. Montant calculé par le code au tarif de l’agence. Source : interventions_idf.csv, interventions_lyon.csv', 'The 12 most urgent. Amount calculated by code from the site’s price list. Source: interventions_idf.csv, interventions_lyon.csv')}</p></section>
+    <section class="stack"><div><h2>${T('Clients qui auraient payé moins avec un contrat', 'Customers who would have paid less with a contract')}</h2>
+      <p class="hint">${T(`${n0(O.count)} clients sans contrat, 3 pannes ou plus en 12 mois. Sur leurs visites passées, le meilleur contrat leur aurait fait économiser ${euros(O.saving)} au total. C’est le passé, pas une promesse : l’offre s’imprime sur leur prochaine facture, sans garantie d’économie.`,
+        `${n0(O.count)} customers without a contract, 3 or more breakdowns in 12 months. On their past visits, the best contract would have saved them ${euros(O.saving)} in all. That is the past, not a promise: the offer is printed on their next invoice, with no savings guarantee.`)}</p></div>
+      ${table([T('Client', 'Customer'), '>' + T('Pannes', 'Breakdowns'), '>' + T('Payé sur 12 mois', 'Paid in 12 months'), T('Contrat', 'Contract'), '>' + T('Avec ce contrat', 'With this contract'), '>' + T('Économie', 'Saving')],
+        O.top.map((x) => `<tr><td><strong>${h(x.customer)}</strong><br><span class="faint">${plural(x.machines, 'machine', T('machines', 'machines'))}</span>${x.footer ? `<details><summary class="faint">${T('Texte sur sa prochaine facture', 'Text on their next invoice')}</summary><p class="quote">${h(x.footer).replace(/\n/g, '<br>')}</p></details>` : ''}</td><td class="r">${x.breakdowns}</td><td class="r">${money(x.paid)}</td><td>${h(x.tier)}<br><span class="faint">${euros(x.fee)} ${T('par an', 'a year')}</span></td><td class="r">${money(x.total)}</td><td class="r"><strong>${euros(x.saving)}</strong></td></tr>`))}
+      <p class="faint">${T('Les 8 premiers. Calcul au tarif 2026 sur les visites des 12 derniers mois. Source : ', 'The first 8. Priced with the 2026 list on the last 12 months of visits. Source: ')}${h(O.source)}, conditions_contrats_2026.md</p></section>`;
 }
 function detail(r) {
   const c = r.customer;
