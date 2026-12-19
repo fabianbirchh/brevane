@@ -121,7 +121,8 @@ textarea { min-height: 76px; resize: vertical; }
 .reasons b { display: inline-block; min-width: 38px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 .invoice { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .invoice td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.invoice td:last-child { text-align: right; white-space: nowrap; }
+.invoice td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; }
+.invoice .faint { font-size: 13px; }
 .invoice tr.total td { border-top: 1px solid var(--ink); font-weight: 500; font-size: 17px; }
 .invoice s { color: var(--faint); margin-right: 6px; }
 .selected { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
@@ -194,3 +195,19 @@ a { color: inherit; }
 .switch select { width: auto; padding: 5px 10px; font-size: 13px; border-radius: 8px; }
 .van { border-color: var(--ink); }
 @media (max-width: 860px) { .three { grid-template-columns: 1fr; } }
+
+/* Customer: four questions that fold once answered */
+.steps { display: grid; gap: 14px; }
+.step.ok { background: var(--ok); }
+.step-done { display: flex; align-items: center; gap: 4px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 0 0 14px; }
+.step-done .grow { flex: 1; min-width: 0; }
+.step-next { color: var(--faint); border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+.step-next .step { background: var(--line); color: var(--soft); }
+.link { background: none; border: 0; padding: 0; color: var(--ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pick.off { opacity: .6; }
+.cost { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; color: var(--soft); }
+.reveal { animation: reveal .25s ease-out; }
+@keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
+[data-fresh] .eta { animation: reveal .5s ease-out; }
+#guess:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .reveal, [data-fresh] .eta { animation: none; } }

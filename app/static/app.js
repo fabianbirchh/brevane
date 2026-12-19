@@ -6,7 +6,7 @@ const S = {
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
   known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null,
 };
-function newForm() { return { machine: null, code: null, text: '', priority: null, days: [], slots: [] }; }
+function newForm() { return { step: 1, machine: null, code: null, text: '', guess: undefined, priority: null, days: [], slots: [] }; }
 
 const T = (fr, en) => (S.lang === 'fr' ? fr : en);
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -126,17 +126,22 @@ function parts(r, take) {
   return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${none}<div class="parts">${rows}</div></div>`;
 }
 function invoiceTable(v, plan) {
-  const name = (l) => l.what === 'callout' ? T('Déplacement', 'Call-out') : l.what === 'labour' ? T(`Main-d'œuvre, ${l.hours} h`, `Labour, ${l.hours} h`) : `${h(partName(l.name))}${l.qty !== 1 ? ' × ' + l.qty : ''}`;
-  const price = (l) => l.amount > 0 || l.list === 0 ? money(l.amount)
-    : `<s>${money(l.list)}</s>${l.again ? T('Non refacturé au retour', 'Not billed again on a return') : T(`Inclus dans le contrat ${h(plan)}`, `Included in the ${h(plan)} contract`)}`;
+  const free = (l) => !(l.amount > 0 || l.list === 0);
+  const why = (l) => (l.again ? T('Non refacturé au retour', 'Not billed again on a return') : T(`Inclus dans le contrat ${h(plan)}`, `Included in the ${h(plan)} contract`));
+  const name = (l) => (l.what === 'callout' ? T('Déplacement', 'Call-out') : l.what === 'labour' ? T(`Main-d'œuvre, ${l.hours} h`, `Labour, ${l.hours} h`) : `${h(partName(l.name))}${l.qty !== 1 ? ' × ' + l.qty : ''}`)
+    + (free(l) ? `<br><span class="faint">${why(l)}</span>` : '');
+  const price = (l) => (free(l) ? `<s>${money(l.list)}</s>${money(0)}` : money(l.amount));
   return `<table class="invoice">${v.invoice.lines.map((l) => `<tr><td>${name(l)}</td><td>${price(l)}</td></tr>`).join('')}
     <tr class="total"><td>${T('Total hors taxes', 'Total excluding VAT')}</td><td>${money(v.invoice.total)}</td></tr></table>`;
 }
 const total = (r) => r.visits.reduce((a, v) => a + v.invoice.total, 0);
+// One bill per request: the lines of every visit it took, so a return visit never hides what the first one cost.
+const bill = (r) => { const last = r.visits[r.visits.length - 1].invoice; return { invoice: { ...last, lines: r.visits.flatMap((v) => v.invoice.lines), total: total(r), doubts: [...new Set(r.visits.flatMap((v) => v.invoice.doubts))], status: r.visits.some((v) => v.invoice.status === 'to_review') ? 'to_review' : 'ready' } }; };
 function symptom(r) {
   if (r.need) return T('Retour avec la pièce qui manquait', 'Return visit with the missing part');
   if (r.code) return code(r.code);
   if (r.kind === 'preventive') return T('Entretien prévu au contrat', 'Maintenance planned in the contract');
+  if (r.text) return T('Décrit avec les mots du client', 'Described in the customer’s words');
   return T('Symptôme non noté au planning', 'Symptom not noted in the schedule');
 }
 const said = (r) => (r.text ? `<p class="quote">« ${h(r.text)} »</p>` : '');
@@ -149,7 +154,7 @@ const foot = () => `<p class="faint foot">${T('La démo est figée au mardi 1 d�
 // A request that just arrived or just changed step is tinted for a moment, so the eye finds it.
 function fresh(r) {
   const key = r.id + r.status;
-  if (!(key in S.known)) S.known[key] = S.quiet ? 0 : Date.now();
+  if (!(key in S.known)) { S.known[key] = S.quiet ? 0 : Date.now(); if (!S.quiet) announce(r); }
   const age = Date.now() - S.known[key];
   return age < 2400 ? ` data-fresh style="animation-delay:-${age}ms"` : '';
 }
@@ -176,40 +181,87 @@ function viewCustomer() {
   if (!S.mine || S.mine.customer.ref !== S.customer) return `<div class="narrow stack-l"><div class="sk title"></div>${skeleton(4)}</div>`;
   const d = S.mine, f = S.form, c = d.customer;
   const open = d.requests.filter((r) => r.status !== 'paid').sort((a, b) => (b.source === 'app') - (a.source === 'app'));
-  const m = d.machines.find((x) => x.id === f.machine);
-  const ready = f.machine && (f.code || f.text.trim()) && f.priority;
+  const paid = d.requests.filter((r) => r.status === 'paid');
   return `<div class="narrow stack-l">
-    <div class="between"><div><h1>${h(c.name)}</h1><p class="lede">${h(c.address)}, ${h(c.postcode)} ${h(c.city)}</p></div><button class="btn ghost small" data-act="leave">${T('Changer de client', 'Switch customer')}</button></div>
-    ${open.length ? `<section class="stack"><h2>${T('Vos demandes en cours', 'Your open requests')}</h2>${open.map(customerCard).join('')}</section>` : ''}
-    <section class="stack"><div><h2>${T('Signaler une panne', 'Report a breakdown')}</h2><p class="hint">${T('Quatre questions. Pas besoin d’appeler.', 'Four questions. No need to call.')}</p></div>
-      ${step(1, T('Quelle machine ?', 'Which machine?'))}
-      <div class="list">${d.machines.map((x) => `<button class="pick" aria-pressed="${f.machine === x.id}" data-act="machine" data-id="${x.id}"><span class="grow"><strong>${h(kindOf(x.type))}</strong><br><span class="faint">${h(x.brand)} ${h(x.model)}, ${h(room(x.where))}</span></span></button>`).join('')}</div>
-      ${m ? `${step(2, T('Que se passe-t-il ?', 'What is wrong?'))}
-        <div class="chips">${m.codes.map((k) => `<button class="chip" aria-pressed="${f.code === k}" data-act="code" data-code="${k}">${code(k)}</button>`).join('')}</div>
-        <textarea id="text" placeholder="${T('Ou décrivez-le avec vos mots', 'Or describe it in your own words')}">${h(f.text)}</textarea>` : ''}
-      ${m && (f.code || f.text.trim()) ? `${step(3, T('Est-ce urgent ?', 'Is it urgent?'))}<div class="chips">
-        <button class="chip urgent" aria-pressed="${f.priority === 'P1'}" data-act="priority" data-p="P1">${T('Oui : marchandise en danger ou cuisine à l’arrêt', 'Yes: food at risk or kitchen stopped')}</button>
-        <button class="chip" aria-pressed="${f.priority === 'P2'}" data-act="priority" data-p="P2">${T('C’est gênant', 'It gets in the way')}</button>
-        <button class="chip" aria-pressed="${f.priority === 'P3'}" data-act="priority" data-p="P3">${T('Ça peut attendre', 'It can wait')}</button></div>` : ''}
-      ${ready ? `${step(4, T('Quand pouvons-nous venir ?', 'When can we come?'))}
-        <p class="hint">${T('Ne choisissez rien pour une visite dès que possible.', 'Pick nothing for a visit as soon as possible.')}</p>
-        <div class="chips">${S.meta.days.map((x) => `<button class="chip" aria-pressed="${f.days.includes(x)}" data-act="day" data-d="${x}">${dayName(x)}</button>`).join('')}</div>
-        <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}">${slot(x)}</button>`).join('')}</div>
-        <button class="btn big" data-act="send">${T('Envoyer la demande', 'Send the request')}</button>` : ''}
-    </section>${foot()}</div>`;
+    <div><h1>${h(c.name)}</h1><p class="lede">${h(c.address)}, ${h(c.postcode)} ${h(c.city)}</p>
+      <p class="switch faint">${T('Démo : vous voyez l’écran de ce client.', 'Demo: you are seeing this customer’s screen.')} <button class="link" data-act="leave">${T('Changer de client', 'Switch customer')}</button></p></div>
+    ${open.length ? `<section class="stack"><div><h2>${T('Vos demandes en cours', 'Your open requests')}</h2><p class="hint">${T('Cette page se met à jour toute seule. Pas besoin d’appeler.', 'This page updates by itself. No need to call.')}</p></div>${open.map(customerCard).join('')}</section>` : ''}
+    ${reportForm(d, f)}
+    ${paid.length ? `<section class="stack"><h2>${T('Terminées et payées', 'Done and paid')}</h2><div class="list">${paid.map((r) => `<div class="card between"><span>${machine(r.machine)}<br><span class="faint">${symptom(r)}</span></span><span class="tag ok">${money(total(r))}</span></div>`).join('')}</div></section>` : ''}
+    ${foot()}</div>`;
+}
+// What a visit costs under the machine's contract. The figures come from the invoice rules on the server.
+function costLine(t) {
+  const free = [], billed = [];
+  (t.callout ? billed : free).push(t.callout ? T(`déplacement ${money(t.callout)}`, `call-out ${money(t.callout)}`) : T('le déplacement', 'the call-out'));
+  (t.hour ? billed : free).push(t.hour ? T(`main-d’œuvre ${money(t.hour)} par heure`, `labour ${money(t.hour)} per hour`) : T('la main-d’œuvre', 'the labour'));
+  (t.parts_billed ? billed : free).push(t.parts_billed ? T('les pièces changées', 'the parts replaced') : T('les pièces', 'the parts'));
+  const list = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + T(' et ', ' and ') + x[x.length - 1] : x[0]);
+  const covered = free.length ? T(`Votre contrat ${h(t.plan)} couvre ${list(free)}.`, `Your ${h(t.plan)} contract covers ${list(free)}.`) : T('Cette machine n’a pas de contrat.', 'This machine has no contract.');
+  const pay = billed.length ? T(` À votre charge : ${list(billed)}. Prix hors taxes.`, ` You pay: ${list(billed)}. Prices exclude VAT.`) : T(' Rien à payer pour cette visite.', ' Nothing to pay for this visit.');
+  return covered + pay;
+}
+const guessLine = (f) => (f.code || !f.text.trim() || f.guess === undefined ? '' : f.guess
+  ? `${T('Nous comprenons : ', 'We understand: ')}<strong>${code(f.guess)}</strong>` : T('Nous transmettons vos mots au bureau tels quels.', 'We pass your words to the office as they are.'));
+// Four questions, one open at a time. An answered one folds into a line the customer can reopen.
+function reportForm(d, f) {
+  const m = d.machines.find((x) => x.id === f.machine);
+  const answers = [
+    m ? `${h(kindOf(m.type))} ${h(m.brand)}, ${h(room(m.where))}` : '',
+    f.code ? code(f.code) : f.text.trim() ? `${f.guess ? code(f.guess) + ' : ' : ''}« ${h(f.text.trim())} »` : '',
+    f.priority ? `${T(...PRIO[f.priority])}${m ? T(', visite avant ', ', visit before ') + dayName(m.promise[f.priority].by) + ', ' + hour(m.promise[f.priority].by) : ''}` : '',
+  ];
+  const titles = [T('Quelle machine ?', 'Which machine?'), T('Que se passe-t-il ?', 'What is wrong?'), T('Est-ce urgent ?', 'Is it urgent?'), T('Quand pouvons-nous venir ?', 'When can we come?')];
+  const open = [
+    () => `<div class="list">${d.machines.map((x) => x.open
+      ? `<div class="pick off"><span class="grow"><strong>${h(kindOf(x.type))}</strong><br><span class="faint">${h(x.brand)} ${h(x.model)}, ${h(room(x.where))}</span></span><span class="tag wait">${T('Demande en cours', 'Request already open')}</span></div>`
+      : `<button class="pick" aria-pressed="${f.machine === x.id}" data-act="machine" data-id="${x.id}"><span class="grow"><strong>${h(kindOf(x.type))}</strong><br><span class="faint">${h(x.brand)} ${h(x.model)}, ${h(room(x.where))}</span></span></button>`).join('')}</div>`,
+    () => `<div class="chips">${m.codes.map((k) => `<button class="chip" aria-pressed="${f.code === k}" data-act="code" data-code="${k}">${code(k)}</button>`).join('')}</div>
+      <textarea id="text" placeholder="${T('Ou décrivez-le avec vos mots', 'Or describe it in your own words')}">${h(f.text)}</textarea>
+      <p class="hint" id="guess" role="status">${guessLine(f)}</p>
+      ${f.text.trim() ? `<button class="btn" data-act="next">${T('Continuer', 'Continue')}</button>` : ''}`,
+    () => `<div class="list">${[['P1', T('Oui : marchandise en danger ou cuisine à l’arrêt', 'Yes: food at risk or kitchen stopped')], ['P2', T('C’est gênant, mais on travaille', 'It gets in the way, but we can work')], ['P3', T('Ça peut attendre', 'It can wait')]]
+      .map(([k, label]) => `<button class="pick" aria-pressed="${f.priority === k}" data-act="priority" data-p="${k}"><span class="grow"><strong>${label}</strong><br><span class="faint">${T('Visite avant ', 'Visit before ')}${dayName(m.promise[k].by)}, ${hour(m.promise[k].by)}</span></span>${k === 'P1' ? prioTag(k) : ''}</button>`).join('')}</div>`,
+    () => `<p class="hint">${T('Ne choisissez rien pour une visite dès que possible.', 'Pick nothing for a visit as soon as possible.')}</p>
+      <div class="chips">${S.meta.days.map((x) => `<button class="chip" aria-pressed="${f.days.includes(x)}" data-act="day" data-d="${x}">${dayName(x)}</button>`).join('')}</div>
+      <div class="chips">${S.meta.slots.map((x) => `<button class="chip num" aria-pressed="${f.slots.includes(x)}" data-act="slot" data-s="${x}">${slot(x)}</button>`).join('')}</div>
+      <p class="cost">${costLine(m.terms)}</p>
+      <button class="btn big" data-act="send">${T('Envoyer la demande', 'Send the request')}</button>`,
+  ];
+  const part = (n) => {
+    const i = n - 1;
+    if (n === f.step) return `<div class="stack ${S.opened === n ? 'reveal' : ''}">${step(n, titles[i])}${open[i]()}</div>`;
+    if (n < f.step) return `<button class="step-done" data-act="step" data-n="${n}"><span class="step ok">✓</span><span class="grow"><span class="faint">${titles[i]}</span><br>${answers[i]}</span><span class="link">${T('Modifier', 'Change')}</span></button>`;
+    return `<div class="step-next"><span class="step">${n}</span>${titles[i]}</div>`;
+  };
+  return `<section class="stack"><div><h2>${d.requests.some((r) => r.status !== 'paid') ? T('Signaler une autre panne', 'Report another breakdown') : T('Signaler une panne', 'Report a breakdown')}</h2><p class="hint">${T('Quatre questions, une minute. Pas besoin d’appeler.', 'Four questions, one minute. No need to call.')}</p></div>
+    <div class="steps">${[1, 2, 3, 4].map(part).join('')}</div></section>`;
 }
 function customerCard(r) {
-  const last = r.visits[r.visits.length - 1];
+  const last = r.visits[r.visits.length - 1], who = r.tech ? `<strong>${h(r.tech.name)}</strong>` : '';
   let body = '';
-  if (r.status === 'received') body = `<p>${T('Demande reçue. Nous choisissons le technicien et visons une visite avant ', 'Request received. We are choosing the technician and aim to visit before ')}<strong>${dayName(r.deadline)}, ${hour(r.deadline)}</strong>.</p>`;
+  if (r.status === 'received') body = r.works === false
+    ? `<p>${T('Désolés que ça ne marche toujours pas. Le bureau renvoie quelqu’un ; la facture attend.', 'Sorry it still does not work. The office is sending someone again; the invoice waits.')}</p>`
+    : `<p>${T('Demande reçue. Nous choisissons le technicien. Visite avant ', 'Request received. We are choosing the technician. Visit before ')}<strong>${dayName(r.deadline)}, ${hour(r.deadline)}</strong>.</p>`;
   if (r.status === 'waiting_part') body = `<p>${T('Il manque une pièce. Nous la localisons et vous proposons une date de retour.', 'A part is missing. We are locating it and will offer you a return date.')}</p>`;
-  if (r.status === 'assigned') body = `<p><strong>${h(r.tech.name)}</strong> ${T('vient', 'is coming')} <strong>${dayName(r.day)}, ${slot(r.slot)}</strong>.${r.waiting ? ' ' + T('La visite attend une pièce.', 'The visit is waiting for a part.') : ''}</p>`;
-  if (r.status === 'on_the_way') body = `<p class="eta">${T('Arrivée vers ', 'Arriving at about ')}${hour(r.eta)}</p><p class="soft">${h(r.tech.name)} ${T('est en route. À dix minutes près.', 'is on the way. Give or take ten minutes.')}</p>`;
-  if (r.status === 'on_site') body = `<p><strong>${h(r.tech.name)}</strong> ${T('est sur place.', 'is on site.')}</p>`;
-  if (r.status === 'done') body = `<p><strong>${T('Réparation terminée. Est-ce que ça marche ?', 'Repair finished. Does it work?')}</strong></p>${invoiceTable(last, r.plan)}
+  if (r.status === 'assigned') body = `<p>${who} ${T('vient', 'is coming')} <strong>${dayName(r.day)}, ${slot(r.slot)}</strong>.${r.waiting ? ' ' + T('La visite attend une pièce.', 'The visit is waiting for a part.') : ''} ${T('Vous verrez ici quand il part et à quelle heure il arrive.', 'You will see here when they leave and what time they arrive.')}</p>`;
+  if (r.status === 'on_the_way') body = `<div><p class="eta">${T('Arrivée vers ', 'Arriving at about ')}${hour(r.eta)}</p><p class="soft">${who} ${T('est en route. À dix minutes près.', 'is on the way. Give or take ten minutes.')}</p></div>`;
+  if (r.status === 'on_site') body = `<p>${who} ${T('est sur place. Quand la réparation est finie, nous vous demandons ici si ça marche.', 'is on site. When the repair is finished, we ask you here whether it works.')}</p>`;
+  if (r.status === 'done') body = `<p><strong>${T('Réparation terminée. Est-ce que ça marche ?', 'Repair finished. Does it work?')}</strong></p>${invoiceTable(bill(r), r.plan)}
     <div class="row"><button class="btn grow" data-act="works" data-id="${r.id}" data-yes="1">${T('Oui, ça marche', 'Yes, it works')}</button><button class="btn ghost grow" data-act="works" data-id="${r.id}">${T('Non, toujours en panne', 'No, still broken')}</button></div>`;
-  if (r.status === 'invoiced') body = `<p>${T('Merci. Facture à régler avant le ', 'Thank you. Invoice to pay by ')}<strong>${dayName(last.invoice.due)}</strong>.</p>${invoiceTable(last, r.plan)}`;
-  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p></div>${track(r)}${body}</article>`;
+  if (r.status === 'invoiced') body = `<p>${total(r) > 0 ? `${T('Merci. Facture à régler avant le ', 'Thank you. Invoice to pay by ')}<strong>${dayName(last.invoice.due)}</strong>.` : T('Merci. Rien à payer pour cette réparation.', 'Thank you. Nothing to pay for this repair.')}</p>${invoiceTable(bill(r), r.plan)}`;
+  const bell = !['received', 'assigned', 'waiting_part'].includes(r.status) || !('Notification' in window) ? ''
+    : Notification.permission === 'granted' ? `<p class="faint">${T('Vous serez prévenu sur cet appareil.', 'You will be notified on this device.')}</p>`
+    : Notification.permission === 'default' ? `<button class="link" data-act="notify">${T('Me prévenir sur cet appareil quand le technicien part', 'Notify me on this device when the technician leaves')}</button>` : '';
+  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p>${said(r)}</div>${track(r)}${body}${bell}</article>`;
+}
+// Tell the customer on their device when their visit moves on, if they asked for it.
+function announce(r) {
+  if (S.role !== 'customer' || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const text = { assigned: () => T(`${r.tech.name} vient ${dayName(r.day)}, ${slot(r.slot)}.`, `${r.tech.name} is coming ${dayName(r.day)}, ${slot(r.slot)}.`),
+    on_the_way: () => T(`${r.tech.name} est en route. Arrivée vers ${hour(r.eta)}.`, `${r.tech.name} is on the way. Arriving at about ${hour(r.eta)}.`),
+    on_site: () => T(`${r.tech.name} est sur place.`, `${r.tech.name} is on site.`), done: () => T('Réparation terminée. Est-ce que ça marche ?', 'Repair finished. Does it work?') }[r.status];
+  if (text) try { new Notification('Sitôt', { body: text() }); } catch (e) { /* some browsers only allow it from a service worker */ }
 }
 
 // --- Office
@@ -266,7 +318,7 @@ function officeParts(o, found) {
 function officeMoney(o) {
   const STEP_NAME = { first: T('Rappel aimable', 'Friendly reminder'), second: T('Deuxième rappel, avec les pénalités légales', 'Second reminder, with the legal late fees'), formal: T('Mise en demeure, à valider par une personne', 'Formal notice, for a person to approve') };
   const bill = (r) => {
-    const v = r.visits[r.visits.length - 1], review = v.invoice.status === 'to_review';
+    const v = bill(r), review = v.invoice.status === 'to_review';
     const state = r.status === 'paid' ? ['ok', T('Payée', 'Paid')] : r.status === 'invoiced' ? ['wait', T('À encaisser avant le ', 'To collect by ') + dayName(v.invoice.due)]
       : r.status === 'done' ? ['', T('Le client doit confirmer que ça marche', 'Customer to confirm it works')] : ['', T('Retour à faire', 'Return visit to come')];
     return `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${state[0]}">${state[1]}</span></div>
@@ -435,7 +487,7 @@ function render(force) {
   chrome();
   const html = S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
   if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
-  S.quiet = false;
+  S.quiet = false; S.opened = null;
 }
 async function refresh(force) {
   try {
@@ -465,12 +517,15 @@ const post = (id, action, body) => api(`/api/requests/${id}/${action}`, body || 
 const ACTIONS = {
   enter: (d) => { S.customer = d.ref; S.form = newForm(); },
   leave: () => { S.customer = null; S.mine = null; },
-  machine: (d) => { S.form = { ...newForm(), machine: d.id }; },
-  code: (d) => { S.form.code = S.form.code === d.code ? null : d.code; },
-  priority: (d) => { S.form.priority = d.p; },
+  machine: (d) => { S.form = { ...newForm(), machine: d.id, step: 2 }; S.opened = 2; },
+  code: (d) => { S.form.code = d.code; S.form.step = S.opened = 3; },
+  next: () => { S.form.step = S.opened = 3; },
+  priority: (d) => { S.form.priority = d.p; S.form.step = S.opened = 4; },
+  step: (d) => { S.form.step = S.opened = Number(d.n); },
+  notify: async () => { await Notification.requestPermission(); },
   day: (d) => { S.form.days = toggle(S.form.days, d.d); },
   slot: (d) => { S.form.slots = toggle(S.form.slots, d.s); },
-  send: async () => { const f = S.form; await api('/api/requests', { customer: S.customer, machine: f.machine, code: f.code, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots }); S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  send: async () => { const f = S.form; await api('/api/requests', { customer: S.customer, machine: f.machine, code: f.code || f.guess || null, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots }); S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
   pick: (d) => { S.pick = d.id; },
   tab: (d) => { S.tab = d.tab; },
@@ -519,11 +574,19 @@ document.addEventListener('click', async (e) => {
   el.classList.add('busy'); progress(true);
   try { await ACTIONS[act](el.dataset); await refresh(true); } catch (err) { render(true); } finally { el.classList.remove('busy'); progress(false); }
 });
+let guessing = 0;
 document.addEventListener('input', async (e) => {
   if (e.target.id === 'text') {
-    const had = !!S.form.text.trim();
-    S.form.text = e.target.value;
-    if (had !== !!S.form.text.trim()) { render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    const f = S.form, had = !!f.text.trim();
+    f.text = e.target.value; f.code = null;
+    if (had !== !!f.text.trim() || document.querySelector('.chip[data-act=code][aria-pressed=true]')) { f.guess = undefined; render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    clearTimeout(guessing);
+    if (f.text.trim()) guessing = setTimeout(async () => {
+      const text = f.text, x = await api('/api/understand', { machine: f.machine, text }).catch(() => null);
+      if (!x || text !== S.form.text) return;
+      S.form.guess = x.code;
+      const g = document.getElementById('guess'); if (g) g.innerHTML = guessLine(S.form);
+    }, 350);
   }
   if (e.target.id === 'said') S.closing.text = e.target.value;
   if (e.target.id === 'vq') {
