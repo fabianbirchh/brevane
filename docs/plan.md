@@ -193,7 +193,7 @@ A better kit works, but filling 62 vans costs about €250,000 and Brévane cann
 A doubtful invoice stays in the office. The customer can confirm that the machine works, but is not asked to pay until a person has corrected or approved it.
 
 ### How it learns
-Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing, and a repair the customer reports as still broken is forgotten. The technician's screen shows the change.
+Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing, and a repair the customer reports as still broken is forgotten. The return visit that fixes it is learned instead. One breakdown is one case, however many visits it takes. The technician's screen shows the change.
 
 The office can open a replay of the 24 months (`app/learning.py`, screen `#learn`). Each month the model first answers breakdowns it has not seen, then learns from them. Next to it run models that stopped learning after 1, 3 and 12 months. The server works it out when it starts.
 

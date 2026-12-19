@@ -409,3 +409,59 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(new, dict(self.odds(req)))
         core.confirm(req, False)
         self.assertEqual(self.odds(req), before)
+
+    def repair(self, req, outcome, part=None, minutes=60):
+        self.visit(req)
+        core.close(req, outcome, [(part, 1)] if part else [], minutes)
+
+    def once(self, req, part):
+        """The odds if the model had learned this breakdown once, with this part."""
+        m, model = core.B.machines[req["machine"]], deepcopy(core.parts_model)
+        model.learn(req["code"], m["type"], m["marque"], part)
+        return model.suggest(req["code"], m["type"], m["marque"], 999)
+
+    def test_return_visit_teaches_the_part_that_worked(self):
+        req = self.request()
+        (wrong, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "resolu", wrong)
+        core.confirm(req, False)
+        self.repair(req, "resolu", right)
+        core.confirm(req, True)
+        self.assertEqual(self.odds(req), expected)
+        live = core.learning.view(core.requests)["live"]
+        self.assertEqual([(x["part"], x["forgotten"], x["back"]) for x in live], [(wrong, True, False), (right, False, True)])
+
+    def test_unresolved_visit_then_return_visit_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "non_resolu")
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_part_ordered_then_fitted_is_one_case(self):
+        req = self.request()
+        part = self.odds(req)[0][0]
+        expected = self.once(req, part)
+        self.repair(req, "piece_a_commander", part)
+        self.repair(req, "resolu", part)
+        self.assertEqual(self.odds(req), expected)
+
+    def test_another_part_on_the_return_visit_replaces_the_one_ordered(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered)
+        self.repair(req, "resolu", right)
+        self.assertEqual(self.odds(req), expected)
+        self.assertFalse(core.learning.view(core.requests)["live"][0]["failed"])
+
+    def test_first_visit_approved_late_does_not_replace_the_repair(self):
+        req = self.request()
+        (ordered, _), (right, _) = self.odds(req)[:2]
+        expected = self.once(req, right)
+        self.repair(req, "piece_a_commander", ordered, 540)  # over eight hours: the office checks it
+        self.repair(req, "resolu", right)
+        core.approve(req)
+        self.assertEqual(self.odds(req), expected)

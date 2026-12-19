@@ -157,10 +157,10 @@ def start():
 
 
 def view(requests):
-    """The replay so far, and what the live models have learned from visits closed in the app, or forgotten when the repair failed."""
+    """The replay so far, and what the live models have learned from visits closed in the app, or forgotten when the repair failed or a return visit used another part."""
     live = [dict(id=r["id"], site=r["site"], kind=B.machines[r["machine"]]["type"], brand=B.machines[r["machine"]]["marque"], code=r["code"],
-                 part=v["used"][0]["ref"] if v["used"] else None, learned=v["learned"] or v["forgotten"], forgotten=not v["learned"])
-            for r in requests.values() for v in r["visits"] if v["learned"] or v.get("forgotten")]
+                 part=v["used"][0]["ref"] if v["used"] else None, learned=v["forgotten"] if v["learned"] is None else v["learned"], forgotten=v["learned"] is None, failed=v.get("failed", False), back=v["kind"] == "revisite")
+            for r in requests.values() for v in r["visits"] if v["learned"] or (v["learned"] is None and v.get("forgotten"))]
     done = list(months)
     trust = [dict(level=level, before=record(level, done[:-6]), last=record(level, done[-6:])) for level in LEVELS]
     return dict(months=done, live=live, trust=trust, **state)

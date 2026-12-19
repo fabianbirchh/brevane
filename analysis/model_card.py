@@ -194,7 +194,7 @@ All {len(recent):,} breakdowns of June to November, with or without a part.
 - **The data is synthetic** and its sentences repeat. Real customers write worse, so expect less until it learns from them.
 - **Finding the part is not having it.** Only half of the parts it gets right are in the site's own warehouse ([evidence.md](evidence.md)). That is why the app also looks in vans and at the other site.
 - **Lyon counts only the job sheets that name the machine**, about half of them.
-- **It does not learn what fixed a failed repair.** When the customer says "still broken" the model forgets that repair, but the return visit that solves it is not added: it learns only from first visits, as in the history.
+- **It learns one part per breakdown.** If a repair used several, only the first in the report counts, as in the history.
 """
 (learning.B.DATA.parent / "docs" / "model.md").write_text(text)
 print(text)

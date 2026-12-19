@@ -516,12 +516,16 @@ def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
 def _learn(req, kind, part, forget=False):
     """One more case for the parts model, or one taken back, and how the odds moved. Without a known symptom there is nothing sound to learn."""
     m = B.machines.get(req["machine"])
-    if not m or kind != "depannage" or not req["code"]:
+    if not m or kind not in ("depannage", "revisite") or not req["code"]:
         return None
     before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
     (parts_model.forget if forget else parts_model.learn)(req["code"], m["type"], m["marque"], part)
     after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
     return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+
+
+def _unlearn(req, visit):
+    visit["forgotten"], visit["learned"] = _learn(req, visit["kind"], visit["used"][0]["ref"] if visit["used"] else None, forget=True), None
 
 
 def heard(req, result):
@@ -568,6 +572,12 @@ def _finalize_visit(req, visit):
     if visit["outcome"] == "non_resolu" or visit["missing"] or visit.get("failed"):
         return
     if all(ref in B.catalogue for ref in refs):
+        # One breakdown is one case, however many visits it takes. The repair that worked replaces the part an earlier visit asked for.
+        taught = next((v for v in req["visits"] if v["learned"] is not None), None)
+        if taught:
+            if visit["outcome"] != "resolu" or not refs or taught["used"][0]["ref"] in refs:
+                return
+            _unlearn(req, taught)
         visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
 
 
@@ -618,7 +628,7 @@ def confirm(req, works):
         for v in req["visits"]:  # the repair did not work: take back what it taught, and teach nothing if its invoice is approved later
             v["failed"] = True
             if v["learned"] is not None:
-                v["forgotten"], v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None, forget=True), None
+                _unlearn(req, v)
         req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[],
                    need=None, waiting=False, loaded=[])
         _note("customer", "still_broken", req)
