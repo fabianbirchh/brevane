@@ -249,6 +249,8 @@ a { color: inherit; }
 /* A part is told apart by its reference */
 .chip small { opacity: .65; font-size: 12px; margin-left: 4px; }
 .ask { border: 1px solid var(--wait); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.sum { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--line); } .sum:last-child { border-bottom: 1px solid var(--line); }
+.sum .stepper { justify-content: flex-start; gap: 12px; } .sum .stepper button { width: 36px; height: 36px; font-size: 18px; } .sum .stepper strong { min-width: 0; letter-spacing: 0; font-size: 16px; }
 .ask.ok { border-color: var(--line); }
 .review { border-top: 1px solid var(--line); padding-top: 14px; }
 .review > *, .ask > * { min-width: 0; }

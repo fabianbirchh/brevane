@@ -49,7 +49,7 @@ _spent = dict(usd=0.0, calls=0, input_tokens=0, output_tokens=0)  # since the se
 _recent = dict(report=[], symptom=[])  # times of the calls of the last hour; customers typing cannot use up the technicians' calls
 _read = {}  # (machine type, customer's words) -> fault code or None, so the same words are paid for once
 
-SYSTEM = """You read one visit report from a field technician of a French company that repairs commercial refrigeration and kitchen equipment. The report is typed or dictated on a phone, in French, and may have typos or speech-to-text mistakes.
+SYSTEM = """You read one visit report from a field technician of a French company that repairs commercial refrigeration and kitchen equipment. The report is typed or dictated on a phone, in French or English, and may have typos or speech-to-text mistakes.
 
 Fill in the fields from what the report says. A person confirms your answer, so leave a field empty when the report does not say it; never guess.
 

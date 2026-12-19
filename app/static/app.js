@@ -636,7 +636,7 @@ const Speech = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 let mic = null;
 function listen(id) {
   const f = S.closing, before = f.text.trim(), rec = mic = new (Speech())();
-  rec.lang = 'fr-FR';  // Brévane's technicians speak French, whatever the language of the screen
+  rec.lang = S.lang === 'fr' ? 'fr-FR' : 'en-US';  // it listens in the language of the screen
   rec.interimResults = true;
   f.listening = true; f.unheard = null; f.read = null;
   rec.onresult = (e) => {
@@ -656,11 +656,8 @@ function listen(id) {
   };
   try { rec.start(); } catch (e) { mic = null; f.listening = false; f.unheard = 'failed'; }
 }
-// The AI model fills in the form from one sentence. The technician still checks it and sends it.
-function dictation(r) {
-  const f = S.closing, x = f.read;
-  if (!S.meta.ai) return '';
-  const why = { no_connection: T('Pas de réseau.', 'No connection.'), too_long: T('Texte trop long : deux ou trois phrases suffisent.', 'Too long: two or three sentences are enough.') };
+// What the reading left open, in words.
+function doubts(x) {
   const doubt = (d) => ({
     minutes_missing: T('La durée n’est pas dite : vérifiez les minutes.', 'No duration mentioned: check the minutes.'),
     minutes_implausible: T(`Durée de ${h(d.value)} min écartée : vérifiez les minutes.`, `${h(d.value)} min ignored: check the minutes.`),
@@ -669,15 +666,20 @@ function dictation(r) {
     odd_quantity: T(`Quantité à vérifier : ${h(d.value)}.`, `Check the quantity: ${h(d.value)}.`),
     part_in_text_not_read: T(`${h(d.value)} est dans votre texte mais n’est pas sélectionnée.`, `${h(d.value)} is in your text but not selected.`),
   }[d.code] || h(d.value));
-  const checks = x && x.ok ? x.doubts.map(doubt) : [];
+  return x && x.ok && x.doubts.length ? `<ul class="reasons">${x.doubts.map((d) => `<li>${doubt(d)}</li>`).join('')}</ul>` : '';
+}
+// The AI model fills in the form from one sentence. The technician still checks it and sends it.
+function dictation(r) {
+  const f = S.closing, x = f.read;
+  const why = { no_connection: T('Pas de réseau.', 'No connection.'), too_long: T('Texte trop long : deux ou trois phrases suffisent.', 'Too long: two or three sentences are enough.') };
   const unheard = { 'not-allowed': T('Le micro est bloqué. Autorisez-le dans le navigateur ou écrivez.', 'The microphone is blocked. Allow it in the browser, or type.'), 'no-speech': T('Je n’ai rien entendu. Réessayez ou écrivez.', 'I did not hear anything. Try again, or type.') };
   return `<div class="stack"><h3>${T('Racontez la visite', 'Describe the visit')}</h3>
-    ${Speech() ? `<button class="btn big ${f.listening ? 'red' : ''}" data-act="dictate" data-id="${r.id}" ${f.reading ? 'disabled' : ''}>${f.listening ? T('J’écoute… Touchez pour finir', 'Listening… Tap to finish') : T('Dicter', 'Dictate in French')}</button>` : ''}
+    ${Speech() ? `<button class="btn big ${f.listening ? 'red' : ''}" data-act="dictate" data-id="${r.id}" ${f.reading ? 'disabled' : ''}>${f.listening ? T('J’écoute… Touchez pour finir', 'Listening… Tap to finish') : T('Dicter', 'Dictate')}</button>` : ''}
     ${f.unheard ? `<p class="soft" role="status">${unheard[f.unheard] || T('La dictée ne marche pas ici. Écrivez dans la case.', 'Dictation does not work here. Type in the box.')}</p>` : ''}
     <textarea id="said" maxlength="800" ${f.listening ? 'readonly' : ''} placeholder="${T('Ex. : compresseur changé, 1 h 15 sur place, ça marche', 'E.g. compressor replaced, 1 h 15 on site, works again')}">${h(f.text)}</textarea>
     <button class="btn ghost" data-act="read" data-id="${r.id}" ${f.reading || f.listening ? 'disabled' : ''}>${f.reading ? T('Lecture en cours…', 'Reading…') : T('Remplir le rapport', 'Fill in the report')}</button>
-    ${x ? `<div role="status">${x.ok ? `<p class="soft">${T('Rempli par l’IA. Vérifiez avant d’envoyer.', 'Filled in by AI. Check it before sending.')}</p>${checks.length ? `<ul class="reasons">${checks.map((c) => `<li>${c}</li>`).join('')}</ul>` : ''}`
-      : `<p class="soft">${why[x.reason] || T('Lecture impossible pour le moment.', 'Cannot read it right now.')} ${T('Remplissez avec les boutons.', 'Use the buttons below.')}</p>`}</div>` : ''}</div>`;
+    ${x && !x.ok ? `<p class="soft" role="status">${why[x.reason] || T('Lecture impossible pour le moment.', 'Cannot read it right now.')} ${T('Réessayez ou remplissez à la main.', 'Try again, or fill it in by hand.')}</p>` : ''}
+    <button class="link center" data-act="byhand">${T('Remplir à la main', 'Fill it in by hand')}</button></div>`;
 }
 function closingForm(r) {
   const f = S.closing, missing = f.outcome === 'piece_a_commander';
@@ -691,7 +693,23 @@ function closingForm(r) {
   const unclear = choose.filter((c) => !c.refs.some((ref) => f.parts.includes(ref)));
   const ask = (c) => `<div class="ask ${unclear.includes(c) ? '' : 'ok'}"><p><strong>${T(`Quelle référence pour « ${h(heardAs(c.words))} » ?`, `Which reference for “${h(heardAs(c.words))}”?`)}</strong></p>
       ${c.refs.length ? `<p class="hint">${h(partName(nameOf(c.refs[0])).replace(/\s*\d*$/, ''))}. ${T('Vérifiez la référence sur la pièce.', 'Check the reference on the part.')}</p><div class="chips">${c.refs.map((ref) => chip(ref, h(ref) + hint(c, ref))).join('')}</div>` : `<p class="hint">${T('Rien de tel au catalogue pour cette machine. Cherchez-la dans la liste.', 'Nothing like it in the catalogue for this machine. Look for it in the list.')}</p>`}</div>`;
-  return `<div class="stack">${dictation(r)}${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
+  const told = f.read && f.read.ok, checked = r.extras.map((x) => `<button class="chip" aria-pressed="${f.checks.includes(x.machine)}" data-act="checked" data-m="${h(x.machine)}">${machine(x)} <small>${h(x.machine)}</small></button>`).join('');
+  const send = `${f.outcome === 'resolu' && unclear.length ? `<p class="where wait">${T('Pièce non choisie : le bureau vérifiera la facture avant de l’envoyer.', 'Part not chosen: the office will check the invoice before it goes out.')}</p>` : ''}
+      <button class="btn big" data-act="close" data-id="${r.id}" ${missing && !f.parts.length ? 'disabled' : ''}>${T('Envoyer le rapport au bureau', 'Send the report to the office')}</button>`;
+  if (S.meta.ai && !f.hand && !told) return dictation(r);
+  if (told && !f.hand) {  // read: a short summary to check, with only the questions still open
+    const line = (label, value) => `<div class="sum"><span class="faint">${label}</span><span>${value}</span></div>`;
+    const named = f.parts.map((ref) => `${h(partName(nameOf(ref)))}${f.qty[ref] && f.qty[ref] !== 1 ? ` × ${f.qty[ref]}` : ''} <span class="faint">${h(ref)}</span>`).join('<br>');
+    return `<div class="stack"><div role="status"><h3>${T('Vérifiez et envoyez', 'Check and send')}</h3><p class="hint">${T('Rempli par l’IA à partir de vos mots.', 'Filled in by AI from your words.')}</p></div>
+      <div><p class="quote">« ${h(f.text.trim())} »</p><button class="link" data-act="retell">${T('Modifier le texte', 'Change the text')}</button></div>
+      <div>${line(T('Résultat', 'Result'), `<strong>${{ resolu: T('Réparé', 'Fixed'), piece_a_commander: T('Il manque une pièce', 'A part is missing'), non_resolu: T('Cause non trouvée', 'Cause not found') }[f.outcome]}</strong>`)}
+      ${f.outcome === 'non_resolu' ? '' : line(missing ? T('Pièce manquante', 'Missing part') : T('Pièces changées', 'Parts replaced'), named || (unclear.length ? `<span class="where wait">${T('À préciser ci-dessous', 'Choose below')}</span>` : T('Aucune', 'None')))}
+      ${line(T('Sur place', 'On site'), `<span class="stepper small"><button data-act="spent" data-by="-15" aria-label="-15">−</button><strong class="num">${f.minutes} min</strong><button data-act="spent" data-by="15" aria-label="+15">+</button></span>`)}</div>
+      ${doubts(f.read)}${unclear.map(ask).join('')}
+      ${r.extras.length ? `<div><h3>${T('Contrôles d’étanchéité faits', 'Leak checks done')}</h3><p class="hint">${T('Seuls ceux que vous choisissez sont facturés.', 'Only the ones you pick are billed.')}</p><div class="chips">${checked}</div></div>` : ''}
+      ${send}<button class="link center" data-act="byhand">${T('Corriger à la main', 'Correct it by hand')}</button></div>`;
+  }
+  return `<div class="stack">${S.meta.ai ? `<button class="link" data-act="retell">${T('Plutôt raconter la visite', 'Describe the visit instead')}</button>` : ''}${doubts(f.read)}${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
       <button class="chip" aria-pressed="${f.outcome === 'resolu'}" data-act="outcome" data-o="resolu">${T('Réparé', 'Fixed')}</button>
       <button class="chip" aria-pressed="${missing}" data-act="outcome" data-o="piece_a_commander">${T('Il manque une pièce', 'A part is missing')}</button>
       <button class="chip" aria-pressed="${f.outcome === 'non_resolu'}" data-act="outcome" data-o="non_resolu">${T('Cause non trouvée', 'Cause not found')}</button></div>
@@ -702,12 +720,11 @@ function closingForm(r) {
       <select id="other" aria-label="${T('Autre pièce', 'Another part')}"><option value="">${T('Une autre pièce du catalogue', 'Another part from the catalogue')}</option>${S.meta.catalogue.map((p) => `<option value="${p.ref}">${h(partName(p.name))}, ${p.ref}</option>`).join('')}</select>` : ''}
     ${f.outcome && r.extras.length ? `${step(f.outcome === 'non_resolu' ? 2 : 3, T('Quels contrôles d’étanchéité avez-vous faits ?', 'Which leak checks did you do?'))}
       <p class="hint">${T('Seuls ceux que vous choisissez sont facturés. Les autres retournent au bureau.', 'Only the ones you pick are billed. The others go back to the office.')}</p>
-      <div class="chips">${r.extras.map((x) => `<button class="chip" aria-pressed="${f.checks.includes(x.machine)}" data-act="checked" data-m="${h(x.machine)}">${machine(x)} <small>${h(x.machine)}</small></button>`).join('')}</div>` : ''}
+      <div class="chips">${checked}</div>` : ''}
     ${f.outcome ? `${step((f.outcome === 'non_resolu' ? 2 : 3) + (r.extras.length ? 1 : 0), T('Combien de minutes sur place ?', 'How many minutes on site?'))}
       ${f.checks.length ? `<p class="hint">${T('Sans le temps du contrôle d’étanchéité, qui a son propre prix.', 'Without the time of the leak check, which has its own price.')}</p>` : ''}
       <div class="stepper"><button data-act="spent" data-by="-15" aria-label="-15">−</button><strong class="num">${f.minutes}</strong><button data-act="spent" data-by="15" aria-label="+15">+</button></div>
-      ${f.outcome === 'resolu' && unclear.length ? `<p class="where wait">${T('Pièce non choisie : le bureau vérifiera la facture avant de l’envoyer.', 'Part not chosen: the office will check the invoice before it goes out.')}</p>` : ''}
-      <button class="btn big" data-act="close" data-id="${r.id}" ${missing && !f.parts.length ? 'disabled' : ''}>${T('Envoyer le rapport au bureau', 'Send the report to the office')}</button>` : ''}</div>`;
+      ${send}` : ''}</div>`;
 }
 function resultCard(x) {
   const v = x.visits[x.visits.length - 1], fixed = v.outcome === 'resolu';
@@ -842,8 +859,11 @@ const ACTIONS = {
     if (x.ok) {
       f.outcome = x.outcome; f.parts = x.parts.map((p) => p.ref); f.qty = Object.fromEntries(x.parts.map((p) => [p.ref, p.qty]));
       if (x.minutes) f.minutes = x.minutes;
+      f.hand = !f.outcome || x.choose.some((c) => !c.refs.length) || (f.outcome === 'piece_a_commander' && !f.parts.length && !x.choose.length);  // something only the form can settle
     }
   },
+  byhand: () => { S.closing.hand = true; },
+  retell: () => { S.closing.hand = false; S.closing.read = null; },
   outcome: (d) => { S.closing.outcome = d.o; if (d.o === 'non_resolu') S.closing.parts = []; },
   used: (d) => {
     const f = S.closing, c = f.read && f.read.ok && f.read.choose.find((x) => x.refs.includes(d.ref));
