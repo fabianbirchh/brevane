@@ -195,7 +195,7 @@ A doubtful invoice stays in the office. The customer can confirm that the machin
 ### How it learns
 Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing, and a repair the customer reports as still broken is forgotten. The return visit that fixes it is learned instead. One breakdown is one case, however many visits it takes, and every part the repair used counts once. The technician's screen shows the change.
 
-The office can open a replay of the 24 months (`app/learning.py`, screen `#learn`). Each month the model first answers breakdowns it has not seen, then learns from them. Next to it run models that stopped learning after 1, 3 and 12 months. The server works it out when it starts.
+A replay of the 24 months (`app/learning.py`) is at `#learn`, kept off the office screen: it is evidence for the jury, not daily work. Each month the model first answers breakdowns it has not seen, then learns from them. Next to it run models that stopped learning after 1, 3 and 12 months. The server works it out when it starts.
 
 ## 4. Does it work? What we measured
 

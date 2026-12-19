@@ -63,6 +63,14 @@ main { padding: 28px 20px 80px; }
 .req-body { display: grid; gap: 22px; padding: 18px; border-top: 1px solid var(--line); }
 .send { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); } .send .btn { flex: none; min-width: 116px; text-align: center; }
 .send + .link { margin-top: 10px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; } .setting .grow { flex: 1 1 300px; min-width: 0; }
+.setting + .setting { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.switch { flex: none; width: 46px; height: 28px; padding: 3px; border: 0; border-radius: 999px; background: var(--line); transition: background .15s; }
+.switch i { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--ink); } .switch[aria-checked="true"] i { transform: translateX(18px); }
+.segment { display: flex; flex-wrap: wrap; background: var(--mist); border-radius: 999px; padding: 3px; }
+.segment button { border: 0; background: none; border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--soft); }
+.segment button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .fold { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; text-align: left; background: none; border: 0; padding: 0; font-size: 14px; font-weight: 500; }
 .fold::before { content: "+"; width: 10px; } .fold[aria-expanded="true"]::before { content: "−"; } .fold .faint { font-weight: 400; }
 .time { min-width: 46px; }
@@ -141,6 +149,7 @@ a { color: inherit; }
 @media (max-width: 860px) {
   .wide { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .segment button { padding: 5px 8px; }
   .as { display: none; }
   .bar { flex-wrap: wrap; padding: 10px 14px; gap: 10px; position: static; }
   .clock { display: none; }
@@ -249,7 +258,6 @@ a { color: inherit; }
 .learn-as { padding: 0 4px 0 0; display: inline; } .guesses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .guess { font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; color: var(--soft); } .guess small { opacity: .7; font-size: 11px; } .guess.hit { background: var(--ok-wash); border-color: var(--ok-wash); color: var(--ok); }
 details summary { cursor: pointer; font-size: 14px; color: var(--soft); } details[open] summary { margin-bottom: 10px; }
-.to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
 @media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }
 .trust { margin-top: 8px; display: grid; gap: 4px; justify-items: start; }
 /* Where the €1M can come from (impact.js) */

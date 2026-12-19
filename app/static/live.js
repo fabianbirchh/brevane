@@ -68,13 +68,14 @@ const liveDispatch = (() => {
   }
   function settings(state) {
     if (!state) return '';
-    return `<div class="card between" style="flex-wrap:wrap"><div><h2>${T('Affectations en direct','Live dispatch')}</h2>
-      <p class="hint">${state.auto ? T('Automatique pour les nouvelles demandes simples. Urgences et exceptions au bureau.', 'Automatic for straightforward new requests. Office reviews emergencies and exceptions.') :
-      T('Chaque affectation est validée par le bureau.', 'Office approval required for every assignment.')}</p></div>
-      <button class="btn small ghost" data-act="dispatchMode" aria-pressed="${state.auto}" data-auto="${!state.auto}">${state.auto ? T('Revenir au mode manuel','Switch to manual') : T('Activer le mode automatique','Enable automatic dispatch')}</button></div>
-      <div class="chips">
-        <span class="hint">${T('Kilomètres en plus acceptés par rapport à la tournée la plus courte','Extra kilometres allowed over the shortest route')}</span>
-        ${['',0,2,5,8].map(n=>`<button class="chip" data-act="liveCap" aria-pressed="${(state.cap??'')===n}" data-limit="${n}">${n===''?T('Sans limite','No cap'):'+'+n+'%'}</button>`).join('')}
+    const caps = [[0,T('Au plus court','Shortest only')],[2,'+2%'],[5,'+5%'],[8,'+8%'],['',T('Sans limite','No limit')]];
+    return `<div class="card settings">
+      <div class="setting"><div class="grow"><h3 id="set-auto">${T('Affecter seul les demandes simples','Assign simple requests automatically')}</h3>
+        <p class="hint">${T('Les urgences et les cas douteux attendent toujours le bureau.','Urgent and unclear requests always wait for the office.')}</p></div>
+        <button class="switch" role="switch" aria-checked="${state.auto}" aria-labelledby="set-auto" data-act="dispatchMode" data-auto="${!state.auto}"><i></i></button></div>
+      <div class="setting"><div class="grow"><h3>${T('Kilomètres en plus acceptés','Extra kilometres allowed')}</h3>
+        <p class="hint">${T('Pour envoyer un meilleur technicien que le plus proche. En % des kilomètres de l’agence ce jour-là.','To send a better technician than the nearest one. As a % of the site’s kilometres that day.')}</p></div>
+        <div class="segment">${caps.map(([n,label])=>`<button data-act="liveCap" aria-pressed="${(state.cap??'')===n}" data-limit="${n}">${label}</button>`).join('')}</div></div>
       </div>
       ${absence(state)}`;
   }

@@ -308,9 +308,8 @@ function viewOffice() {
     </div>
     ${liveDispatch.conflicts(o.dispatch)}
     ${body}
-    <button class="pick to-learn" data-role="impact"><span class="grow"><strong>${T('D’où peut venir le million d’euros', 'Where the €1M a year can come from')}</strong><br><span class="faint">${T('Chaque levier, sa base dans les données et notre hypothèse', 'Each lever, its base in the data and our assumption')}</span></span><span aria-hidden="true">→</span></button>
-    <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
-    <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
+    <section class="stack"><button class="fold" data-act="log" aria-expanded="${!!S.log}">${T('Journal', 'Activity log')}<span class="faint">${o.log.length ? '' : T('aucune action pour le moment', 'no action yet')}</span></button>
+      ${S.log && o.log.length ? `<div class="log">${o.log.slice(0, 8).map(logLine).join('')}</div>` : ''}</section>
   </div>`;
 }
 // A customer who phones: the office answers the same four questions for them.
@@ -335,7 +334,7 @@ function officePlan(o) {
 // What is set once and rarely touched: folded under the requests.
 function dispatchTools(o) {
   return `<section class="stack"><button class="fold" data-act="tools" aria-expanded="${!!S.tools}">${T('Réglages des tournées', 'Dispatch settings')}<span class="faint">${o.dispatch && o.dispatch.auto ? T('affectation automatique', 'automatic dispatch is on') : T('le bureau valide chaque visite', 'the office approves every visit')}</span></button>
-    ${S.tools ? liveDispatch.settings(o.dispatch) + scenarios.panel() : ''}</section>`;
+    ${S.tools ? liveDispatch.settings(o.dispatch) : ''}</section>`;
 }
 function officeVisits(o) {
   const q = S.vq.trim().toLowerCase();
@@ -716,6 +715,7 @@ const ACTIONS = {
   pick: (d) => { const open = S.pick === '' ? null : (S.office.queue.find((r) => r.id === S.pick) || S.office.queue[0] || {}).id; S.pick = open === d.id ? '' : d.id; },
   why: (d) => { S.why = S.why === d.id ? null : d.id; },
   tools: () => { S.tools = !S.tools; },
+  log: () => { S.log = !S.log; },
   tab: (d) => { S.tab = d.tab; if (S.call) ACTIONS.endcall(); },
   call: () => { S.call = { q: '', found: [], mine: null }; S.form = newForm(); },
   endcall: () => { S.call = null; S.form = newForm(); },
