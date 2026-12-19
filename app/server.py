@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import core
+import export
 import report
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -25,7 +26,7 @@ def get(path, query):
     if m := re.fullmatch(r"/api/customers/([^/]+)", path):
         return core.customer_view(m[1])
     if path == "/api/office":
-        return core.office()
+        return dict(core.office(), export={site: len(export.ready(core.requests, site)) for site in ("PARIS", "LYON")})
     if path == "/api/technicians":
         return core.technicians()
     if m := re.fullmatch(r"/api/technicians/([^/]+)/day", path):
@@ -53,11 +54,14 @@ def post(path, body):
     elif action == "travel":
         core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN))
     elif action == "close":
-        core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"])
+        core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"], body.get("text", ""))
     elif action == "confirm":
         core.confirm(req, body["works"])
-    elif action == "invoice":
-        core.approve(req)
+    elif action == "invoice":  # with parts and minutes it corrects one visit; empty, it approves
+        if "parts" in body:
+            core.correct(req, body["visit"], body["minutes"], [(p["ref"], p.get("qty", 1)) for p in body["parts"]])
+        else:
+            core.approve(req)
     elif action == "paid":
         core.paid(req)
     else:
@@ -74,16 +78,19 @@ def read_report(rid, text):
     result = report.read(text, machine, core.B.catalogue, likely)  # waits for the network, so the other screens must not wait for it
     if result["ok"]:
         with core.lock:
+            core.heard(req, result)
             core._note("ai", "read_report", req)
     return result
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body, kind="application/json; charset=utf-8"):
+    def _send(self, status, body, kind="application/json; charset=utf-8", download=None):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if download:
+            self.send_header("Content-Disposition", f'attachment; filename="{download}"')
         self.end_headers()
         self.wfile.write(body)
 
@@ -99,6 +106,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if m := re.fullmatch(r"/api/export/(paris|lyon)", url.path):
+            with core.lock:
+                name, body = export.invoices(core.requests, m[1].upper(), core.NOW.date(), core.B.machines)
+            return self._send(200, body, "text/csv; charset=utf-8", download=name)
         if url.path.startswith("/api/"):
             return self._api(lambda: get(url.path, parse_qs(url.query)))
         name = "index.html" if url.path == "/" else url.path.lstrip("/")

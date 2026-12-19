@@ -183,10 +183,12 @@ All 62 vans carry the same list of 36 references from 2019. It holds 29% of the 
 A better kit works, but filling 62 vans costs about €250,000 and Brévane cannot invest more than €10,000 without approval. So we load what each visit is likely to need, starting with parts the company already owns. The new kit list comes free from the same counts, and it is our next step for the CEO.
 
 ### When an invoice is doubtful
-- The machine is not identified, so we cannot be sure of the contract.
-- A part is not in the catalogue, or the report names no part after saying one was replaced.
+- The technician's words name a part that is on no line of the invoice. Almost every part exists in several references, so the technician picks it from the few that fit; if they do not, the office does.
+- A part is not in the catalogue.
 - The duration is zero, negative or over 8 hours.
-- The text and the confirmed data disagree.
+- The total does not match a second calculation of the price.
+
+A doubtful invoice stays in the office. The customer can confirm that the machine works, but is not asked to pay until a person has corrected or approved it.
 
 ### How it learns
 Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. The screen shows the change.
@@ -281,6 +283,7 @@ flowchart LR
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
 | `app/core.py` | The state of the demo: requests, statuses, a first version of where the part is and of the invoice | First version (Fabian) |
 | `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau): takes over `where()` and `invoice()` from `core.py`; prices come from `analysis/brevane.py` |
+| `app/export.py` | Invoices as a file with Sage's columns for Paris and EBP's for Lyon | Done; importing it into Sage or EBP is not tested |
 | `app/report.py` | Technician's sentence to parts, minutes and outcome | Done and tested with the real model |
 | `app/server.py` | API and pages | First version (Fabian) |
 | `app/static/` | One page with the three screens: `index.html`, `app.js`, `app.css`. French, with an English switch | First version (Fabian) |

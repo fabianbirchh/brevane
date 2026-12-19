@@ -72,7 +72,7 @@ main { padding: 28px 20px 80px; }
 .list { display: grid; gap: 8px; }
 
 /* Buttons and choices */
-.btn { border: 1px solid var(--ink); background: var(--ink); color: #fff; border-radius: 999px; padding: 11px 20px; font-weight: 500; }
+.btn { border: 1px solid var(--ink); background: var(--ink); color: #fff; border-radius: 999px; padding: 11px 20px; font-weight: 500; text-decoration: none; }
 .btn.big { width: 100%; padding: 16px 20px; font-size: 17px; }
 .btn.small { padding: 5px 12px; font-size: 13px; white-space: nowrap; }
 .btn.ghost { background: var(--paper); color: var(--ink); border-color: var(--line); }
@@ -211,3 +211,14 @@ a { color: inherit; }
 [data-fresh] .eta { animation: reveal .5s ease-out; }
 #guess:empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .reveal, [data-fresh] .eta { animation: none; } }
+
+/* A part is told apart by its reference */
+.chip small { opacity: .65; font-size: 12px; margin-left: 4px; }
+.ask { border: 1px solid var(--wait); border-radius: 12px; padding: 14px; display: grid; gap: 8px; }
+.ask.ok { border-color: var(--line); }
+.review { border-top: 1px solid var(--line); padding-top: 14px; }
+.review > *, .ask > * { min-width: 0; }
+.review select { width: 100%; }
+.review .chip, .ask .chip { text-align: left; }
+.stepper.small strong { font-size: 18px; font-weight: 500; }
+.call { margin: 0 auto; width: 100%; }
