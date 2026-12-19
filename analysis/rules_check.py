@@ -63,3 +63,15 @@ for site, invs in sample.items():
     total = rows[0]["montant_ht"] if site == "PARIS" else rows[0]["Total HT"]
     assert abs(B.number(total) - invs[0]["total_ht"]) < 0.01
 print("   Export: Sage and EBP files parse back with their own columns and amounts")
+
+prospects = rules.contract_prospects()
+win = [p for p in prospects if p["best"]]
+print(f"5. Customers with 3+ breakdowns in 12 months and no contract: {len(prospects):,}; "
+      f"{len(win):,} would have paid less with one ({Counter(p['best']['tier'] for p in win).most_common()})")
+print("   Priced with the 2026 list; preventive visits a contract includes are not valued")
+due = rules.renewals(today)
+active = [r for r in due if r["days_left"] >= 0]
+print(f"6. Express-renewal contracts ending within 90 days: {len(active)}, €{sum(r['price_ht'] for r in active):,.0f} a year; "
+      f"ended in the last 90 days without signature: {len(due) - len(active)}")
+for s, n in Counter(r["step"].split(":")[0] for r in active).most_common():
+    print(f"     {n:>4}  {s}")

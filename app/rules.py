@@ -9,6 +9,8 @@ import csv
 import io
 import math
 import re
+from collections import defaultdict
+from functools import lru_cache
 from datetime import date, timedelta
 
 from analysis import brevane as B
@@ -241,3 +243,110 @@ def export(site, invoices):
                    _fr(inv["total_ht"]), _fr(inv["total_ttc"]), f"{inv['due']:%d/%m/%Y}", "", ""]
             w.writerow(row)
     return buf.getvalue()
+
+
+# --- contracts: offers and renewals
+TIERS = {"Essentiel": (480, 60), "Confort": (890, 110), "Premium": (1450, 190)}  # 2026 price list, per year
+# Only 83 of 1,675 existing contracts carry exactly this price: the others have older or negotiated prices.
+# New offers use the 2026 list.
+
+
+@lru_cache(maxsize=1)
+def _visits_by_client():
+    by = defaultdict(list)
+    for v in B.load_visits():
+        if v["day"] and B.SINCE <= v["day"] <= B.TODAY:
+            by[v["client"]].append(v)
+    return by
+
+
+_by_client_machines = defaultdict(list)
+for _m in B.machines.values():
+    _by_client_machines[_m["client_ref"]].append(_m)
+
+
+def _machines_of(client):
+    return _by_client_machines.get(client, [])
+
+
+def contract_offer(client, on=B.TODAY):
+    """What the last 12 months of visits cost this customer, and what each contract would have cost instead.
+
+    Counts only breakdowns, return visits and leak checks, at the price list in code: preventive visits a
+    contract includes are not valued, and the customer's real invoices may differ (98% / 90% match).
+    """
+    visits = [v for v in _visits_by_client()[client] if v["status"] != "annulee"]
+    if B.coverage(client, "", on):
+        return None  # already under contract
+    machines = _machines_of(client)
+    n = max(1, len(machines))
+    paid = money(sum(B.amount_due(dict(v, plan="")) for v in visits))
+    breakdowns = sum(v["type"] == "depannage" for v in visits)
+    options = []
+    for tier, (base, per) in TIERS.items():
+        fee = base + per * n
+        rest = 0.0
+        for v in visits:  # the same visit priced as if this tier covered it
+            rest += B.amount_due(dict(v, plan=tier))
+        total = money(fee + rest)
+        options.append(dict(tier=tier, fee=fee, still_billed=money(rest), total=total, saving=money(paid - total),
+                            why=f"€{base} + €{per} × {n} machine(s) ({CONTRACTS})"))
+    best = max(options, key=lambda o: o["saving"])
+    return dict(client=client, machines=n, visits=len(visits), breakdowns=breakdowns, paid_ht=paid,
+                options=options, best=best if best["saving"] > 0 else None,
+                source="interventions_idf.csv / interventions_lyon.csv, last 12 months")
+
+
+def contract_prospects(min_breakdowns=3):
+    """Customers without a contract who had at least `min_breakdowns` breakdowns in 12 months, most saving first.
+    The sales rep said he cannot see them; this is the list."""
+    out = []
+    for client, visits in _visits_by_client().items():
+        if sum(v["type"] == "depannage" and v["status"] != "annulee" for v in visits) >= min_breakdowns:
+            offer = contract_offer(client)
+            if offer:
+                out.append(offer)
+    return sorted(out, key=lambda o: -(o["best"]["saving"] if o["best"] else -1))
+
+
+def contract_end(k):
+    """End of the current year of a contract: its end date, or one year after the last renewal or the start."""
+    if k["date_fin"]:
+        return B.day(k["date_fin"])
+    start = B.day(k["dernier_renouvellement"]) or B.day(k["date_debut"])
+    try:
+        return start.replace(year=start.year + 1) - timedelta(days=1)
+    except ValueError:  # 29 February
+        return start.replace(year=start.year + 1, day=28) - timedelta(days=1)
+
+
+def renewal_step(days_left, end):
+    """What to do for a contract with express renewal, by days left before its end. The conditions ask for the
+    proposal one month before the end at the latest (conditions_contrats_2026.md)."""
+    if days_left < 0:
+        return "Contract ended without signature: win-back offer", "sales"
+    if days_left <= 7:
+        return "Call the customer: the contract ends without their signature", "sales"
+    if days_left <= 30:
+        return "Send the proposal now: less than the month the conditions ask for", "contract manager"
+    if days_left <= 60:
+        return "Send the renewal proposal", "automatic draft, the contract manager sends it"
+    return f"Prepare: send the proposal by {end - timedelta(days=60)}", "automatic draft"
+
+
+def renewals(today, within=90):
+    """Active contracts with express renewal that end within `within` days, or ended recently, with their step.
+    Contracts signed since 2023 end unless the customer signs; older ones renew on their own and are left out."""
+    out = []
+    for k in B.contracts:
+        if k["reconduction"] != "expresse":
+            continue
+        end = contract_end(k)
+        left = (end - today).days
+        if not (-within <= left <= within) or (left < 0 and k["statut"] == "actif"):
+            continue
+        step = renewal_step(left, end)
+        out.append(dict(contract=k["contrat_id"], client=k["client_ref"], tier=k["formule"],
+                        price_ht=B.number(k["prix_annuel_ht"]), end=end, days_left=left, status=k["statut"],
+                        step=step[0], who=step[1], source=f"contrats_maintenance.csv, {k['contrat_id']}"))
+    return sorted(out, key=lambda x: x["days_left"])
