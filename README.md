@@ -7,13 +7,13 @@ Kaoly Hackathon, Paris, 19 December 2026.
 | | |
 |---|---|
 | **Team** | WorkHardPartyHarder: Fabian and Pau |
-| **Live app** | Pending |
+| **Live app** | https://sitot.onrender.com |
 | **Demo** | Pending |
 | **AI orchestration chart** | [Below](#how-we-work-with-ai) |
 
 ## Status
 
-The three screens (customer, office, technician) work end to end on Brévane's real schedule of 1-5 December. Not online yet. The technician still confirms the report with buttons; reading a spoken sentence with an AI model comes next.
+The three screens (customer, office, technician) work end to end on Brévane's real schedule of 1-5 December. It is online at https://sitot.onrender.com, with no login. The technician types or dictates one sentence, an AI model (Claude Haiku 5.5) fills in the report, code checks it against the catalogue, and the technician confirms. If the model is not available, the buttons do the same job.
 
 Run it: `python3 app/server.py`, then open port 8000 on your machine in a browser. It needs Python 3.9 or later and nothing else.
 

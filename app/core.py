@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT))
 from analysis import brevane as B  # noqa: E402
 from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
 from app.parts import PartsModel  # noqa: E402
-from app.symptoms import SymptomClassifier  # noqa: E402
+from app.symptoms import SymptomClassifier, words  # noqa: E402
 
 NOW = datetime(2026, 12, 1, 9, 30)  # when interventions_planifiees.csv was exported
 DAYS = [date(2026, 12, d) for d in range(1, 6)]
@@ -155,8 +155,20 @@ def invoice(site, kind, plan, minutes, used):
 
 
 # --- What each screen reads
+def promised(requested, plan, priority):
+    """When we promise the visit. An urgent breakdown is for the same day whatever the contract (procedure_depannage:
+    "P1 ... Target: same-day visit"), so a contract never promises an urgent visit later than no contract does."""
+    by, label = deadline(requested, plan, priority)
+    if priority == "P1":
+        same_day, name = deadline(requested, "", "P1")
+        if same_day < by:
+            return same_day, name
+    return by, label
+
+
 def _for_dispatch(req):
-    return dict(id=req["id"], site=req["site"], client=req["client"], label=customers.get(req["client"], {}).get("name", ""), machine=req["machine"],
+    by, label = promised(req["requested"], req["plan"], req["priority"])
+    return dict(deadline=by, promise_h=label, id=req["id"], site=req["site"], client=req["client"], label=customers.get(req["client"], {}).get("name", ""), machine=req["machine"],
                 priority=req["priority"], requested=req["requested"], plan=req["plan"], parts=likely_parts(req),
                 origin_tech=req["visits"][-1]["tech"] if req["visits"] else None, slots=req["slots"] or None, source="app")
 
@@ -170,7 +182,7 @@ def proposals(req):
 
 def view(req, full=False):
     m = B.machines.get(req["machine"], {})
-    limit, promise = deadline(req["requested"], req["plan"], req["priority"])
+    limit, promise = promised(req["requested"], req["plan"], req["priority"])
     tech = dispatcher.techs.get(req["tech"]) if req["tech"] else None
     out = dict(
         id=req["id"], site=req["site"], kind=req["kind"], priority=req["priority"], status=req["status"], plan=req["plan"], code=req["code"],
@@ -185,13 +197,33 @@ def view(req, full=False):
     return out
 
 
+def terms(site, plan):
+    """What a first visit costs under this contract, read from the same rules as the invoice. Prices exclude VAT."""
+    lines = {x["what"]: x for x in invoice(site, "depannage", plan, 60, [])["lines"]}
+    return dict(plan=plan, callout=lines["callout"]["amount"], hour=lines["labour"]["amount"], parts_billed=plan != "Premium")
+
+
+def understand(machine, text):
+    """The fault code behind the customer's own words, or None when no word of theirs is one we have seen."""
+    seen = words(text)
+    if not any(classifier.word[code][w] for code in classifier.count for w in seen):
+        return None
+    return classifier.classify(text, B.machines[machine]["type"])
+
+
 def customer_view(ref):
     c = customers[ref]
     mine = []
+    busy = {r["machine"]: r["id"] for r in requests.values() if r["client"] == ref and r["status"] not in ("invoiced", "paid")}
     for mid in machines_of[ref]:
         m = B.machines[mid]
-        mine.append(dict(id=mid, type=m["type"], brand=m["marque"], model=m["modele"], where=m["localisation"],
-                         plan=B.active_plan(m["contrat_id"], NOW.date()), codes=[k for k, _ in codes_of[m["type"]].most_common()]))
+        plan = B.coverage(ref, mid, NOW.date())
+        promise = {}
+        for priority in ("P1", "P2", "P3"):
+            by, label = promised(NOW, plan, priority)
+            promise[priority] = dict(by=by.isoformat(), label=label)
+        mine.append(dict(id=mid, type=m["type"], brand=m["marque"], model=m["modele"], where=m["localisation"], plan=plan, open=busy.get(mid),
+                         terms=terms(c["site"], plan), promise=promise, codes=[k for k, _ in codes_of[m["type"]].most_common()]))
     return dict(customer=c, machines=mine, requests=[view(r) for r in requests.values() if r["client"] == ref])
 
 
@@ -228,15 +260,48 @@ def day_of(tech):
 def office():
     waiting = [r for r in requests.values() if r["status"] in ("received", "waiting_part")]
     for r in waiting:
-        r["deadline_"], _ = deadline(r["requested"], r["plan"], r["priority"])
+        r["deadline_"], _ = promised(r["requested"], r["plan"], r["priority"])
     queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
     live = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part")]
     today = [r for r in requests.values() if r["day"] == NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
     owed = [r for r in requests.values() if r["status"] == "invoiced"]
     counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
                   owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
-    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts,
+    order = dict(on_the_way=0, on_site=1, assigned=2)
+    today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
+    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts, today=[brief(r) for r in today],
+                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY,
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
+
+
+def brief(r):
+    """One line of the office's list of visits: enough to answer "when is the technician coming?"."""
+    m, c = B.machines.get(r["machine"], {}), customers.get(r["client"], {})
+    tech = dispatcher.techs.get(r["tech"]) if r["tech"] else None
+    return dict(id=r["id"], site=r["site"], kind=r["kind"], priority=r["priority"], status=r["status"], slot=r["slot"], code=r["code"], need=r["need"],
+                waiting=r["waiting"], customer=c.get("name", r["client"]), city=c.get("city", ""), tech=tech and tech["name"], eta=r["eta"] and r["eta"].isoformat(),
+                machine=dict(type=m.get("type", ""), brand=m.get("marque", ""), where=m.get("localisation", "")))
+
+
+def _late_invoices():
+    """Unpaid visit invoices past their due date in both sites' books, largest first, each with the next step of the reminder ladder."""
+    rows = [("PARIS", r["numero"], r["client_ref"], r["nature"], r["montant_ttc"], r["date_echeance"], r["date_reglement"], r["nb_relances"]) for r in B.paris_invoices]
+    rows += [("LYON", next(iter(r.values())), r["Code client"], r["Nature"], r["Total TTC"], r["Echéance"], r["Réglée le"], r["Relances"]) for r in B.lyon_invoices]
+    out = []
+    for site, number, client, nature, amount, due, paid_on, chased in rows:
+        amount, due = B.number(amount), B.day(due)
+        if B.day(paid_on) is None and amount and amount > 0 and due and due < B.TODAY and nature.lower() == "intervention":
+            late, sent = (B.TODAY - due).days, int(B.number(chased) or 0)
+            # Nobody gets a formal notice before two reminders: most customers pay, only late.
+            step = "formal" if late >= 30 and sent >= 2 else "second" if late >= 15 and sent >= 1 else "first"
+            out.append(dict(number=number, site=site, customer=customers.get(client, {}).get("name", client), amount=amount, due=due.isoformat(), late=late,
+                            reminders=sent, step=step))
+    return sorted(out, key=lambda x: -x["amount"])
+
+
+LATE = _late_invoices()
+LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), steps=dict(Counter(x["step"] for x in LATE)), top=LATE[:12],
+                    never=sum(not x["reminders"] for x in LATE), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
 
 
 def awaited():
@@ -260,7 +325,7 @@ def awaited():
 def create(client, machine, code, text, priority, days, slots, by="customer"):
     m = B.machines[machine]
     if not code:
-        code = classifier.classify(text, m["type"])
+        code = understand(machine, text)  # None when the words are unknown: the office reads the text
     _counter[0] += 1
     req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
                code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,

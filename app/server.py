@@ -41,6 +41,8 @@ def post(path, body):
         req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
                           body.get("days", []), body.get("slots", []), body.get("by", "customer"))
         return core.view(req, full=True)
+    if path == "/api/understand":
+        return dict(code=core.understand(body["machine"], body.get("text", "")))
     m = re.fullmatch(r"/api/requests/([^/]+)/(\w+)", path)
     if not m:
         raise KeyError(path)

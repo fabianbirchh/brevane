@@ -280,7 +280,7 @@ flowchart LR
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
 | `app/core.py` | The state of the demo: requests, statuses, a first version of where the part is and of the invoice | First version (Fabian) |
 | `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau): takes over `where()` and `invoice()` from `core.py`; prices come from `analysis/brevane.py` |
-| `app/report.py` | Technician's sentence to parts, minutes and outcome | To do (Fabian) |
+| `app/report.py` | Technician's sentence to parts, minutes and outcome | Done and tested with the real model |
 | `app/server.py` | API and pages | First version (Fabian) |
 | `app/static/` | One page with the three screens: `index.html`, `app.js`, `app.css`. French, with an English switch | First version (Fabian) |
 
@@ -349,7 +349,7 @@ Told as next steps, not built: live traffic, text messages, online payment, send
 
 ## 11. Still open
 
-- [ ] **AI model key: needed, decide by 13:00.** Without it the running product uses no generative AI at all, in a hackathon about AI-native companies, and we lose the technician's spoken report, which is the organisers' own first example. Sponsors may offer free credits. The buttons stay as the fallback if the model fails.
+- [x] **AI model key:** Claude Haiku 5.5, about $0.0006 per report, with a spending cap in the app. The buttons stay as the fallback if the model fails.
 - [x] **Product name:** Sitôt. Trademarks not checked.
 - [ ] **Price and contract** for the pitch.
 - [ ] **Two real cases** for the demo, one per site.
