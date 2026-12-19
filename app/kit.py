@@ -34,6 +34,7 @@ HOURS_PER_RETURN = round(8900 / 5744, 2)   # docs/understanding-brevane.md, a fl
 LABOUR = {"PARIS": 92, "LYON": 86}         # €/hour, grille_tarifaire_2026.md
 SITE_NAME = {"PARIS": "Paris", "LYON": "Lyon"}
 _MONDAY = B.date(2025, 1, 6)
+CAPEX_LIMIT = 10_000      # "no capex > €10k without court approval" (docs/challenge/01-context-and-mission.md, line 49)
 
 
 def _technicians():
@@ -120,6 +121,19 @@ def _cover(cases, kit, every=RESTOCK_DAYS):
                 stalled_n=len(stalled), stalled_hit=sum(stalled))
 
 
+def switch(sites, limit=CAPEX_LIMIT):
+    """What changing the kits costs, gross and net of the parts that go back to the warehouse, and the van-by-van way:
+    at each weekly refill, as many vans as fit under `limit`, the site that avoids most return visits per euro first."""
+    steps = []
+    for s in sorted(sites, key=lambda s: -s["avoided_year"] / max(s["switch_buy"], 1)):
+        van = s["switch_buy"] / s["vans"]
+        per = max(1, min(int(limit // van), s["vans"]))
+        steps.append(dict(site=s["site"], name=s["name"], vans=s["vans"], per_week=per, weeks=-(-s["vans"] // per),
+                          week_cost=round(per * van), van_buy=round(van), van_net=round((s["switch_buy"] - s["switch_back"]) / s["vans"])))
+    buy, back = sum(s["switch_buy"] for s in sites), sum(s["switch_back"] for s in sites)
+    return dict(buy=buy, back=back, net=buy - back, limit=limit, steps=steps, weeks=sum(x["weeks"] for x in steps))
+
+
 @lru_cache(maxsize=1)
 def proposal():
     rows = {r["ref"]: i + 2 for i, r in enumerate(B.table("stock/catalogue_pieces.csv"))}  # line 1 is the header
@@ -148,7 +162,7 @@ def proposal():
                           # one-off: the added parts for every van of the site; what is taken out goes back to the warehouse
                           switch_buy=round(vans_at[site] * sum(price(r) for r in chosen if r not in now_kit)),
                           switch_back=round(vans_at[site] * sum(price(r) * n for r, n in now_kit.items() if r not in kit))))
-    return dict(budget=budget, current_refs=len(current), current_units=sum(now_kit.values()), vans=vans, sites=sites,
+    return dict(budget=budget, current_refs=len(current), current_units=sum(now_kit.values()), vans=vans, sites=sites, switch=switch(sites),
                 hours_per_return=HOURS_PER_RETURN, restock_days=RESTOCK_DAYS, bulky=list(BULKY),
                 window=f"{CUT.isoformat()} to {max(c['day'] for c in recent).isoformat()}", stall_weight=STALL_WEIGHT,
                 source="interventions/interventions_idf.csv, interventions/interventions_lyon.csv, stock/stock_vehicules.csv, rh/salaries.csv")
