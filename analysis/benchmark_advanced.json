@@ -1,0 +1,241 @@
+{
+ "limit": {
+  "nothing more": 71.8,
+  "machine model": 71.1,
+  "gas": 69.1,
+  "site": 71.4,
+  "priority": 70.1,
+  "quarter of the year": 69.1,
+  "age, by 5 years": 69.3,
+  "last part fitted on that machine": 71.1,
+  "words of the customer, exact sentence": 69.2
+ },
+ "chosen_on_march_to_may": {
+  "settings": {
+   "decay": 1e-05
+  },
+  "blend": {
+   "linear on TF-IDF": 0.0,
+   "neural network, all facts": 0.0,
+   "family, then reference": 0.4
+  },
+  "app": 70.3,
+  "blend_score": 71.1,
+  "n": 805
+ },
+ "exam": {
+  "counts (the app)": {
+   "n": 1898,
+   "top1": 41.2,
+   "top3": 71.4,
+   "top5": 77.3,
+   "top3_interval": [
+    69.3,
+    73.4
+   ],
+   "family3": 95.1,
+   "paris": {
+    "n": 1601,
+    "top3": 71.1,
+    "interval": [
+     68.8,
+     73.2
+    ]
+   },
+   "lyon": {
+    "n": 297,
+    "top3": 73.1,
+    "interval": [
+     67.7,
+     77.8
+    ]
+   },
+   "found_and_in_own_warehouse": 36.5
+  },
+  "linear on TF-IDF": {
+   "n": 1898,
+   "top1": 39.6,
+   "top3": 69.8,
+   "top5": 76.2,
+   "top3_interval": [
+    67.7,
+    71.8
+   ],
+   "family3": 94.1,
+   "paris": {
+    "n": 1601,
+    "top3": 69.3,
+    "interval": [
+     67.0,
+     71.5
+    ]
+   },
+   "lyon": {
+    "n": 297,
+    "top3": 72.4,
+    "interval": [
+     67.0,
+     77.2
+    ]
+   },
+   "found_and_in_own_warehouse": 36.1,
+   "against_app": {
+    "only_new": 53,
+    "only_app": 84,
+    "p": 0.0101
+   }
+  },
+  "neural network, all facts": {
+   "n": 1898,
+   "top1": 38.6,
+   "top3": 68.2,
+   "top5": 75.7,
+   "top3_interval": [
+    66.0,
+    70.2
+   ],
+   "family3": 92.8,
+   "paris": {
+    "n": 1601,
+    "top3": 67.8,
+    "interval": [
+     65.4,
+     70.0
+    ]
+   },
+   "lyon": {
+    "n": 297,
+    "top3": 70.4,
+    "interval": [
+     64.9,
+     75.3
+    ]
+   },
+   "found_and_in_own_warehouse": 35.2,
+   "against_app": {
+    "only_new": 49,
+    "only_app": 110,
+    "p": 0.0
+   }
+  },
+  "family, then reference": {
+   "n": 1898,
+   "top1": 39.7,
+   "top3": 68.7,
+   "top5": 75.6,
+   "top3_interval": [
+    66.6,
+    70.8
+   ],
+   "family3": 90.1,
+   "paris": {
+    "n": 1601,
+    "top3": 68.1,
+    "interval": [
+     65.8,
+     70.4
+    ]
+   },
+   "lyon": {
+    "n": 297,
+    "top3": 71.7,
+    "interval": [
+     66.3,
+     76.5
+    ]
+   },
+   "found_and_in_own_warehouse": 35.5,
+   "against_app": {
+    "only_new": 37,
+    "only_app": 88,
+    "p": 0.0
+   }
+  },
+  "blend chosen on March to May": {
+   "n": 1898,
+   "top1": 41.2,
+   "top3": 71.1,
+   "top5": 77.2,
+   "top3_interval": [
+    69.0,
+    73.1
+   ],
+   "family3": 94.7,
+   "paris": {
+    "n": 1601,
+    "top3": 70.8,
+    "interval": [
+     68.6,
+     73.0
+    ]
+   },
+   "lyon": {
+    "n": 297,
+    "top3": 72.7,
+    "interval": [
+     67.4,
+     77.5
+    ]
+   },
+   "found_and_in_own_warehouse": 36.6,
+   "against_app": {
+    "only_new": 14,
+    "only_app": 19,
+    "p": 0.4869
+   }
+  }
+ },
+ "cost": {
+  "trained_on": 6455,
+  "seconds_to_train": {
+   "counts (the app)": 0.5,
+   "linear on TF-IDF": 96.8,
+   "neural network, all facts": 70.7
+  },
+  "ms_per_visit": {
+   "counts (the app)": 0.208,
+   "linear on TF-IDF": 0.018,
+   "neural network, all facts": 0.018
+  },
+  "memory_mb_whole_benchmark": 1394
+ },
+ "rolling": [
+  {
+   "window": "2025-12 to 2026-03",
+   "n": 723,
+   "app": 69.8,
+   "blend": 68.7,
+   "linear on TF-IDF": 66.1,
+   "neural network, all facts": 66.0,
+   "family, then reference": 64.6
+  },
+  {
+   "window": "2026-03 to 2026-06",
+   "n": 805,
+   "app": 70.3,
+   "blend": 71.1,
+   "linear on TF-IDF": 67.0,
+   "neural network, all facts": 66.5,
+   "family, then reference": 68.3
+  },
+  {
+   "window": "2026-06 to 2026-09",
+   "n": 1061,
+   "app": 72.5,
+   "blend": 72.2,
+   "linear on TF-IDF": 70.6,
+   "neural network, all facts": 69.4,
+   "family, then reference": 69.7
+  },
+  {
+   "window": "2026-09 to 2027-01",
+   "n": 837,
+   "app": 70.3,
+   "blend": 70.3,
+   "linear on TF-IDF": 69.7,
+   "neural network, all facts": 67.1,
+   "family, then reference": 68.5
+  }
+ ],
+ "seconds": 1224
+}
