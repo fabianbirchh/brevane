@@ -23,8 +23,9 @@ SLOTS = ["08:00-10:00", "10:00-12:00", "13:30-15:30", "15:30-17:30"]
 ROAD_FACTOR = 1.3  # road km per straight-line km in a city; an assumption
 
 # Promised response, in working hours (conditions_contrats_2026.md). Without a contract nothing is promised:
-# the targets for no contract are ours.
-PROMISE_H = {"Premium": {"P1": 4, "P2": 24, "P3": 24}, "Confort": 24, "Essentiel": 48, "": {"P1": 8, "P2": 48, "P3": 80}}
+# the targets for no contract are ours (docs/plan.md): P1 the same day, P2 24 h; P3 80 h is our own guess.
+# "day" means the end of the working day.
+PROMISE_H = {"Premium": {"P1": 4, "P2": 24, "P3": 24}, "Confort": 24, "Essentiel": 48, "": {"P1": "day", "P2": 24, "P3": 80}}
 WORK_DAY = (8, 18)  # working hours count from 8:00 to 18:00, Monday to Friday
 
 # specialty is 0: in 24 months of Paris breakdowns, a technician of the other specialty fixed it the first time
@@ -70,7 +71,10 @@ def add_working_hours(start, hours):
 def deadline(requested, plan, priority):
     promise = PROMISE_H.get(plan or "", PROMISE_H[""])
     hours = promise[priority] if isinstance(promise, dict) else promise
-    return add_working_hours(requested, hours), hours
+    if hours == "day":
+        end = add_working_hours(requested, 0.01).replace(hour=WORK_DAY[1], minute=0, second=0, microsecond=0)
+        return end, "same-day"
+    return add_working_hours(requested, hours), f"{hours} h"
 
 
 def slot_window(on, slot):
@@ -133,10 +137,10 @@ class Dispatcher:
 
     # --- the queue
     def queue(self, requests):
-        """Most urgent first: the earliest promised deadline, then the oldest request."""
+        """Most urgent first (docs/plan.md): P1, P2, P3; within each, the closest deadline; then the oldest request."""
         for r in requests:
             r["deadline"], r["promise_h"] = deadline(r["requested"], r.get("plan", ""), r.get("priority", "P2"))
-        return sorted(requests, key=lambda r: (r["deadline"], r["requested"]))
+        return sorted(requests, key=lambda r: (r.get("priority", "P2"), r["deadline"], r["requested"]))
 
     # --- who goes
     def _where(self, tech, on, slot):
@@ -196,9 +200,9 @@ class Dispatcher:
             reasons.append((round(points), text))
 
         if slot_end <= request["deadline"]:
-            add(W["on_time"], f"arrives before the {request['promise_h']} h promise ({request['deadline']:%a %d %H:%M})")
+            add(W["on_time"], f"arrives before the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
         else:
-            add(0, f"late for the {request['promise_h']} h promise ({request['deadline']:%a %d %H:%M})")
+            add(0, f"late for the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
         in_van = [(ref, p) for ref, p in request.get("parts", []) if self.van[t["id"]].get(ref, 0) > 0]
         if in_van:
             add(W["part_in_van"] * sum(p for _, p in in_van), "has " + ", ".join(f"{ref} ({p:.0%})" for ref, p in in_van) + " in the van")
