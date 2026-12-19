@@ -24,6 +24,31 @@ class VanKit(unittest.TestCase):
         self.assertTrue(all(c["day"] < kit.CUT for c in past))
         self.assertLessEqual(sum(kit.price(r) for r in chosen), self.p["budget"])
 
+    def test_budget_is_the_money_in_a_van_today(self):
+        now, _ = kit.current_kit()
+        self.assertEqual(self.p["budget"], kit.cost(now))
+        self.assertGreater(self.p["current_units"], self.p["current_refs"])  # two or three units of each today
+
+    def test_fits_where_todays_kit_goes(self):
+        for s in self.p["sites"]:
+            self.assertLessEqual(s["units"], self.p["current_units"])
+
+    def test_no_bulky_part(self):
+        for s in self.p["sites"]:
+            self.assertFalse(any(kit.bulky(part["ref"]) for part in s["added"]))
+
+    def test_still_better_when_refilled_every_two_weeks(self):
+        for s in self.p["sites"]:
+            self.assertGreater(s["fortnight"]["new"], s["fortnight"]["now"])
+
+    def test_a_used_unit_is_gone_until_the_refill(self):
+        day = kit.CUT
+        cases = [dict(site="PARIS", day=day, part="X", stalled=True, tech="E1", visit=str(i)) for i in range(2)]
+        self.assertEqual(kit._cover(cases, {"X": 1})["stalled_hit"], 1)
+        self.assertEqual(kit._cover(cases, {"X": 2})["stalled_hit"], 2)
+        later = dict(cases[1], day=day + kit.timedelta(days=kit.RESTOCK_DAYS))
+        self.assertEqual(kit._cover([cases[0], later], {"X": 1})["stalled_hit"], 2)
+
     def test_every_part_has_its_source_row(self):
         for s in self.p["sites"]:
             for part in s["added"] + s["removed"]:
