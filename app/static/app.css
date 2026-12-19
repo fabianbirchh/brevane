@@ -222,3 +222,23 @@ a { color: inherit; }
 .review .chip, .ask .chip { text-align: left; }
 .stepper.small strong { font-size: 18px; font-weight: 500; }
 .call { margin: 0 auto; width: 100%; }
+
+/* Learning: the months replayed. Ink keeps learning, grey stopped. */
+.learn-lede { max-width: 64ch; }
+.loop { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.loop li { border-top: 2px solid var(--line); padding-top: 10px; display: grid; gap: 2px; align-content: start; transition: border-color .2s; }
+.loop li.on { border-color: var(--red); } .loop strong { font-weight: 500; } .loop span { font-size: 14px; color: var(--soft); }
+.learn-stats b { display: block; font-weight: 300; font-size: 28px; letter-spacing: -0.03em; line-height: 1.2; } .learn-stats span { font-size: 14px; color: var(--soft); }
+.learn-scroll { overflow-x: auto; } .learn-chart { display: block; width: 100%; min-width: 620px; height: auto; font-size: 12px; }
+.learn-chart .grid { stroke: var(--line); } .learn-chart .tick { fill: var(--soft); }
+.learn-chart .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; } .learn-chart .line.keeps { stroke: var(--ink); stroke-width: 2.5; } .learn-chart .line.stopped { stroke: var(--faint); stroke-dasharray: 5 4; }
+.learn-chart .dot-end { stroke: var(--paper); stroke-width: 2; } .learn-chart .dot-end.keeps { fill: var(--ink); } .learn-chart .dot-end.stopped { fill: var(--faint); }
+.learn-chart .lab { fill: var(--soft); } .learn-chart .val { font-weight: 600; fill: var(--ink); } .learn-chart .lab .val { font-size: 15px; }
+.learn-chart .area { fill: transparent; } .learn-chart .hit { outline: none; } .learn-chart .tip { visibility: hidden; pointer-events: none; }
+.learn-chart .hit:hover .tip, .learn-chart .hit:focus-visible .tip { visibility: visible; }
+.learn-chart .tip line { stroke: var(--faint); } .learn-chart .tip rect { fill: var(--paper); stroke: var(--line); } .learn-chart .tip text { fill: var(--soft); }
+.learn-as { padding: 0 4px 0 0; display: inline; } .guesses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.guess { font-size: 13px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; color: var(--soft); } .guess small { opacity: .7; font-size: 11px; } .guess.hit { background: var(--ok-wash); border-color: var(--ok-wash); color: var(--ok); }
+details summary { cursor: pointer; font-size: 14px; color: var(--soft); } details[open] summary { margin-bottom: 10px; }
+.to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
+@media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }

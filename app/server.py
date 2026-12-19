@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import core
 import export
+import learning
 import report
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -27,6 +28,8 @@ def get(path, query):
         return core.customer_view(m[1])
     if path == "/api/office":
         return dict(core.office(), export={site: len(export.ready(core.requests, site)) for site in ("PARIS", "LYON")})
+    if path == "/api/learning":
+        return learning.view(core.requests)
     if path == "/api/technicians":
         return core.technicians()
     if m := re.fullmatch(r"/api/technicians/([^/]+)/day", path):
@@ -131,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    learning.start()
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

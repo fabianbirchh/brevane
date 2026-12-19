@@ -290,6 +290,7 @@ function viewOffice() {
       ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : `${money(Math.round(o.late.total)).replace(/[.,]00/, '')} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
     ${body}
+    <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
     <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
   </div>`;
 }
@@ -524,14 +525,15 @@ function render(force) {
   const a = document.activeElement;
   if (!force && a && ['TEXTAREA', 'INPUT', 'SELECT'].includes(a.tagName)) return;
   chrome();
-  const html = S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
+  const html = S.role === 'learn' ? viewLearn() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
   if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
   S.quiet = false; S.opened = null;
 }
 async function refresh(force) {
   try {
     if (!S.meta) S.meta = await api('/api/meta');
-    if (S.role === 'office') S.office = await api('/api/office');
+    if (S.role === 'learn') await loadLearning();
+    else if (S.role === 'office') S.office = await api('/api/office');
     else if (S.role === 'tech') {
       if (!S.techs.length) S.techs = await api('/api/technicians');
       if (!S.tech) S.tech = S.techs[0].id;
@@ -558,6 +560,7 @@ const post = (id, action, body) => api(`/api/requests/${id}/${action}`, body || 
 const fix = (d, change) => { const v = S.office.billed.find((r) => r.id === d.id).visits[d.v]; change(v); return post(d.id, 'invoice', { visit: Number(d.v), minutes: v.minutes, parts: v.used }); };
 
 const ACTIONS = {
+  ...LEARN_ACTIONS,
   enter: (d) => { S.customer = d.ref; S.form = newForm(); },
   leave: () => { S.customer = null; S.mine = null; },
   machine: (d) => { S.form = { ...newForm(), machine: d.id, step: 2 }; S.opened = 2; },
