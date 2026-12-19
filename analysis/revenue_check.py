@@ -25,7 +25,8 @@ print(f"   would have been owed a credit: {g['owed_credit']} ({g['owed_credit'] 
 print(f"   Brévane's revenue in year 2 if all signed: per visit €{g['revenue_per_visit']:,}, contract €{g['revenue_contract']:,}, "
       f"contract with guarantee €{g['revenue_guarantee']:,}: the guarantee loses money, so it is not offered")
 
-visit = next(v for v in revenue._visits() if v["client"] == rules.contract_prospects()[0]["client"] and v["type"] == "depannage")
+first = rules.contract_prospects()[0]["client"]
+visit = max((v for v in revenue._visits() if v["client"] == first and v["type"] == "depannage" and v["day"] <= today), key=lambda v: v["day"])
 print("2. Invoice footer, example:\n   " + revenue.invoice_footer(visit)["text"].replace("\n", "\n   "))
 
 f = revenue.fgas_due(today)
@@ -36,6 +37,17 @@ t = revenue.profile_test()
 print("5. Profiles on 1 June 2026, invoices due June-August, still unpaid on 30 November:")
 for k, v in sorted(t.items(), key=lambda kv: -kv[1]["unpaid_rate"]):
     print(f"     {k:15} {v['invoices']:>6,} invoices  {v['unpaid_rate']:>6.1%} unpaid  €{v['unpaid_ttc']:,}")
+
+print("   Collection order, before (late over 30 days, then amount) and after (amount x chance unpaid, by profile and age):")
+for asof in (date(2026, 6, 1), date(2026, 9, 1)):
+    q = revenue.queue_test(asof)
+    calls = "; ".join(f"first {n}: €{a:,} -> €{b:,} ({a / q['unpaid_later']:.0%} -> {b / q['unpaid_later']:.0%})"
+                      for n, (a, b) in q["calls"].items())
+    print(f"     {asof}: {q['overdue']} overdue, €{q['unpaid_later']:,} still unpaid on 30 Nov. Money covered by the {calls}")
+    print(f"       slow payers at the formal-notice stage: {q['slow_at_notice']}, paid later anyway: {q['slow_paid_later']}")
+top = revenue.collection_queue(today)[0]
+print(f"   Today's first call: {top['number']} {top['client']} €{top['ttc']:,.0f}, {top['profile']}, {top['age']}, "
+      f"chance unpaid {top['chance_unpaid']:.0%} -> {top['payment']['step']['step']} ({top['payment']['step']['who']})")
 
 print("6. Monday:")
 for m in revenue.monday(today):

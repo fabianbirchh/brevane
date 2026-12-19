@@ -173,11 +173,22 @@ LADDER = [  # (days after the due date, step, who decides). Our proposal in docs
 ]
 
 
-def payment_step(due, today, client=None, disputed=False):
-    """The step for an unpaid invoice today, and the next one. Chains and disputed invoices go to a person."""
+LADDER_BY_PROFILE = {  # app/revenue.py payer profiles. Our proposal, tested in analysis/revenue_check.py; change it here.
+    # 211 of 227 invoices of slow payers at the formal-notice stage on 1 June were paid anyway: no formal notice before 60 days
+    "slow but pays": [(-5, LADDER[0][1], "automatic"), (1, LADDER[1][1], "automatic"), (15, LADDER[2][1], "automatic"),
+                      (60, LADDER[3][1], "person"), (90, LADDER[4][1], "person")],
+    # about 70% of their overdue invoices are never paid: move faster
+    "at risk": [(-5, LADDER[0][1], "automatic"), (1, LADDER[1][1], "automatic"), (8, LADDER[2][1], "automatic"),
+                (15, LADDER[3][1], "person"), (45, LADDER[4][1], "person")],
+}
+
+
+def payment_step(due, today, client=None, disputed=False, profile=None):
+    """The step for an unpaid invoice today, and the next one. Chains and disputed invoices go to a person.
+    `profile` is a payer profile from app/revenue.py; without one, the standard ladder."""
     late = (today - due).days
     now = next_ = None
-    for days, step, who in LADDER:
+    for days, step, who in LADDER_BY_PROFILE.get(profile, LADDER):
         if late >= days:
             now = dict(days=days, step=step, who=who)
         elif next_ is None:
@@ -255,9 +266,14 @@ TIERS = {"Essentiel": (480, 60), "Confort": (890, 110), "Premium": (1450, 190)} 
 def _visits_by_client():
     by = defaultdict(list)
     for v in B.load_visits():
-        if v["day"] and B.SINCE <= v["day"] <= B.TODAY:
+        if v["day"] and v["day"] <= B.TODAY:
             by[v["client"]].append(v)
     return by
+
+
+def _last_year(client, on):
+    """The customer's visits in the 12 months up to `on`, nothing after it."""
+    return [v for v in _visits_by_client()[client] if on - timedelta(days=365) < v["day"] <= on]
 
 
 _by_client_machines = defaultdict(list)
@@ -265,8 +281,12 @@ for _m in B.machines.values():
     _by_client_machines[_m["client_ref"]].append(_m)
 
 
-def _machines_of(client):
-    return _by_client_machines.get(client, [])
+def _machines_of(client, on=None):
+    """The customer's machines, only those in service on `on` when given (a blank date counts as in service)."""
+    ms = _by_client_machines.get(client, [])
+    if on is None:
+        return ms
+    return [m for m in ms if not B.day(m["date_mise_en_service"]) or B.day(m["date_mise_en_service"]) <= on]
 
 
 def contract_offer(client, on=B.TODAY):
@@ -275,10 +295,10 @@ def contract_offer(client, on=B.TODAY):
     Counts only breakdowns, return visits and leak checks, at the price list in code: preventive visits a
     contract includes are not valued, and the customer's real invoices may differ (98% / 90% match).
     """
-    visits = [v for v in _visits_by_client()[client] if v["status"] != "annulee"]
+    visits = [v for v in _last_year(client, on) if v["status"] != "annulee"]
     if B.coverage(client, "", on):
         return None  # already under contract
-    machines = _machines_of(client)
+    machines = _machines_of(client, on)
     n = max(1, len(machines))
     paid = money(sum(B.amount_due(dict(v, plan="")) for v in visits))
     breakdowns = sum(v["type"] == "depannage" for v in visits)
@@ -301,7 +321,8 @@ def contract_prospects(min_breakdowns=3):
     """Customers without a contract who had at least `min_breakdowns` breakdowns in 12 months, most saving first.
     The sales rep said he cannot see them; this is the list."""
     out = []
-    for client, visits in _visits_by_client().items():
+    for client in _visits_by_client():
+        visits = _last_year(client, B.TODAY)
         if sum(v["type"] == "depannage" and v["status"] != "annulee" for v in visits) >= min_breakdowns:
             offer = contract_offer(client)
             if offer:

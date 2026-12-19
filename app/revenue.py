@@ -4,7 +4,8 @@
 2. invoice_footer   the contract offer printed on an invoice without contract
 3. guarantee_test   "you never pay more than without a contract", tested on the past: rejected, see below
 4. fgas_due         machines over the legal leak-check limit, with a letter for the customer
-5. payer_profile    how each customer pays, and the payment steps that fit them (tested on the past)
+5. payer_profile    how each customer pays, and the payment steps that fit them (tested on the past);
+   collection_queue the overdue invoices with the most money at risk first
 6. monday           the CEO's five numbers for Monday, each with its action and its source
 
 Text for customers is in French; labels for the office are in English, as the rest of app/.
@@ -53,9 +54,9 @@ def invoice_footer(visit, inv=None):
     lines = [f"Cette intervention : {rules._fr(inv['total_ht'])} € HT. Avec un contrat {b['tier']}, elle vous aurait coûté {rules._fr(with_plan)} € HT."]
     lines.append(f"Sur les 12 derniers mois, vos {offer['visits']} interventions vous ont coûté {rules._fr(offer['paid_ht'])} € HT. "
                  f"Avec {b['tier']} ({rules._fr(b['fee'])[:-3]} € HT par an pour {offer['machines']} équipement(s)), vous auriez payé "
-                 f"{rules._fr(b['total'])} € HT, soit {rules._fr(b['saving'])[:-3]} € d'économie.")
+                 f"{rules._fr(b['total'])} € HT, soit {rules._fr(round(b['saving']))[:-3]} € d'économie.")
     lines.append("Calcul sur vos interventions des 12 derniers mois, au tarif 2026 : il ne préjuge pas de l'année à venir. "
-                 "Le contrat vous apporte aussi un budget fixe et un délai d'intervention garanti. "
+                 "Le contrat vous apporte aussi un délai d'intervention garanti et l'entretien préventif. "
                  "Répondez « CONTRAT » pour recevoir la proposition.")
     return dict(tier=b["tier"], saving=b["saving"], text="\n".join(lines))
 
@@ -72,8 +73,8 @@ def guarantee_test(split=date(2025, 12, 1), min_breakdowns=3):
     Returns how many would have been owed a credit, and how much against the fees collected.
 
     Result (analysis/revenue_check.py): customers picked on a bad year have fewer breakdowns the next one
-    (7.6 to 4.9 on average). 79% would have been owed a credit; with the guarantee Brévane earns about €60k
-    less than billing per visit, without it about €224k more, if all 447 signed. So we do not offer the
+    (7.6 to 4.9 on average). 79% would have been owed a credit; with the guarantee Brévane earns about €62k
+    less than billing per visit, without it about €225k more, if all 456 signed. So we do not offer the
     guarantee, and the invoice offer says it does not predict next year.
     """
     by = defaultdict(lambda: ([], []))
@@ -89,7 +90,7 @@ def guarantee_test(split=date(2025, 12, 1), min_breakdowns=3):
             continue
         if B.coverage(client, "", split - timedelta(days=1)):
             continue
-        n = max(1, len(rules._machines_of(client)))
+        n = max(1, len(rules._machines_of(client, split - timedelta(days=1))))
         paid1 = _cost(y1, "")
         best = min(rules.TIERS, key=lambda t: rules.TIERS[t][0] + rules.TIERS[t][1] * n + _cost(y1, t))
         fee = rules.TIERS[best][0] + rules.TIERS[best][1] * n
@@ -132,6 +133,9 @@ def fgas_due(today, visited_within=365):
             continue
         every = 183 if tonnes >= 50 else 365
         last = B.day(m["dernier_controle_etancheite"])
+        start = B.day(m["date_mise_en_service"])
+        if not last and start and (today - start).days <= every:
+            continue  # new machine: its first check is not due yet
         late = (today - last).days - every if last else None
         if last and late <= 0:
             continue
@@ -167,7 +171,8 @@ def _profiles(asof):
             seen[client].append((due, settled))
     out = {}
     for client, xs in seen.items():
-        late = [(s - d).days for d, s in xs if s and s > d]
+        # paid late, or still open past its due date on `asof`: both count as late
+        late = [((s or asof) - d).days for d, s in xs if (s or asof) > d]
         open_long = sum(1 for d, s in xs if not s and (asof - d).days > 90)
         if open_long:
             kind = "at risk"
@@ -175,7 +180,7 @@ def _profiles(asof):
             kind = "slow but pays"
         else:
             kind = "pays on time"
-        out[client] = dict(kind=kind, invoices=len(xs), paid_late=len(late),
+        out[client] = dict(kind=kind, invoices=len(xs), late=len(late),
                            mean_days_late=round(sum(late) / len(late)) if late else 0, open_over_90=open_long)
     return out
 
@@ -192,6 +197,72 @@ def payer_profile(client, today):
     if not p:
         return dict(kind="new customer", steps="Standard steps")
     return dict(p, steps=STEPS_BY_PROFILE[p["kind"]])
+
+
+CALIBRATION_DAYS = 91   # the chance of not being paid is measured on the overdue list of 3 months ago
+
+
+def _age(days_late):
+    return "under 30 days" if days_late < 30 else "30 to 90 days" if days_late < 90 else "over 90 days"
+
+
+def _overdue_with_profile(today):
+    prof = _profiles(today)
+    rows = rules.overdue_visit_invoices(today)
+    for o in rows:
+        o["profile"] = prof.get(o["client"], {}).get("kind", "new customer")
+        o["age"] = _age((today - o["due"]).days)
+    return rows
+
+
+@lru_cache(maxsize=4)
+def loss_rates(today):
+    """Share of the overdue invoices of CALIBRATION_DAYS ago still unpaid today, by profile and age.
+    Only what is known today: no later payment is used."""
+    then = today - timedelta(days=CALIBRATION_DAYS)
+    paid = {r["numero"]: B.day(r["date_reglement"]) for r in B.paris_invoices}
+    paid.update({r["N° pièce"]: B.day(r["Réglée le"]) for r in B.lyon_invoices})
+    n = defaultdict(lambda: [0, 0])
+    for o in _overdue_with_profile(then):
+        lost = not paid[o["number"]] or paid[o["number"]] > today
+        for key in ((o["profile"], o["age"]), o["profile"], "all"):
+            n[key][0] += 1
+            n[key][1] += lost
+    return {k: (b / a, a) for k, (a, b) in n.items()}
+
+
+def _rate(rates, profile, age, min_invoices=20):
+    for key in ((profile, age), profile, "all"):
+        if key in rates and rates[key][1] >= min_invoices:
+            return rates[key][0]
+    return 0.0
+
+
+def collection_queue(today):
+    """Overdue visit invoices, the one with the most money at risk first (amount x chance of never being paid),
+    each with the step that fits how the customer pays. The chance is measured on the past, so it is an estimate."""
+    rates = loss_rates(today)
+    rows = _overdue_with_profile(today)
+    for o in rows:
+        o["chance_unpaid"] = round(_rate(rates, o["profile"], o["age"]), 3)
+        o["at_risk_ttc"] = round(o["ttc"] * o["chance_unpaid"], 2)
+        o["payment"] = rules.payment_step(o["due"], today, o["client"], profile=o["profile"])
+    return sorted(rows, key=lambda o: -o["at_risk_ttc"])
+
+
+def queue_test(today, check=B.TODAY, calls=(50, 100, 200)):
+    """Before and after: of the overdue invoices on `today`, the money still unpaid on `check` that the first
+    N calls cover, in today's order (late over 30 days first, then amount) and in collection_queue's order."""
+    paid = {r["numero"]: B.day(r["date_reglement"]) for r in B.paris_invoices}
+    paid.update({r["N° pièce"]: B.day(r["Réglée le"]) for r in B.lyon_invoices})
+    lost = lambda o: not paid[o["number"]] or paid[o["number"]] > check
+    before, after = rules.overdue_visit_invoices(today), collection_queue(today)
+    total = sum(o["ttc"] for o in before if lost(o))
+    slow = [o for o in after if o["profile"] == "slow but pays" and (today - o["due"]).days >= 30]
+    return dict(overdue=len(before), unpaid_later=round(total),
+                calls={n: (round(sum(o["ttc"] for o in before[:n] if lost(o))), round(sum(o["ttc"] for o in after[:n] if lost(o))))
+                       for n in calls},
+                slow_at_notice=len(slow), slow_paid_later=sum(not lost(o) for o in slow))
 
 
 def profile_test(asof=date(2026, 6, 1), until=date(2026, 9, 1), check=B.TODAY):
@@ -214,7 +285,7 @@ def monday(today):
     """Five numbers for the CEO, each with what to do and where it comes from. Not to be added up."""
     watch = billing_watch(today)
     soon = [w for w in watch if w["days_left"] <= 7]
-    over = rules.overdue_visit_invoices(today)
+    over = collection_queue(today)
     renew = [r for r in rules.renewals(today, within=30) if r["days_left"] >= 0]
     fgas = fgas_due(today)
     return [
@@ -222,12 +293,14 @@ def monday(today):
              detail=f"{len(watch)} visits; {len(soon)} lost within a week (€{sum(w['amount_ht'] for w in soon):,.0f})",
              action="Bill the oldest first", source="billing_watch"),
         dict(figure="Overdue visit invoices", value=f"€{sum(o['ttc'] for o in over):,.0f}",
-             detail=f"{len(over)} invoices; {sum(o['reminders'] == 0 for o in over)} never chased",
-             action="Send the automatic reminders; review the formal notices", source="rules.overdue_visit_invoices"),
+             detail=f"{len(over)} invoices; {sum(o['reminders'] == 0 for o in over)} never chased; "
+                    f"about €{sum(o['at_risk_ttc'] for o in over):,.0f} likely never paid (estimate from the last 3 months)",
+             action="Call the top of the list first: most money at risk; send the automatic reminders",
+             source="collection_queue"),
         dict(figure="Contracts that end within 30 days without signature", value=f"€{sum(r['price_ht'] for r in renew):,.0f} a year",
              detail=f"{len(renew)} contracts", action="Send the renewal proposals today", source="rules.renewals"),
-        dict(figure="Customers who would pay less with a contract", value=f"{sum(1 for p in rules.contract_prospects() if p['best'])}",
-             detail="3 or more breakdowns in 12 months, no contract", action="The offer is printed on their next invoice",
+        dict(figure="Customers who would have paid less with a contract in the last 12 months", value=f"{sum(1 for p in rules.contract_prospects() if p['best'])}",
+             detail="3 or more breakdowns in 12 months, no contract; past saving, not a promise for next year", action="The offer is printed on their next invoice",
              source="rules.contract_prospects"),
         dict(figure="Legal leak checks late, at customers we visit", value=f"{len(fgas)} machines",
              detail=f"€{sum(f['price_ht'] for f in fgas):,.0f} if every customer accepted, which will not happen",
