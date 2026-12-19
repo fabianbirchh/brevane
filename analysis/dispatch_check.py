@@ -18,12 +18,19 @@ from dispatch import COLD, Dispatcher
 rows = table("interventions/interventions_planifiees.csv")
 site = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
 
+# Who did the first visit, for return visits. Lyon signs with initials: kept only when they name one technician.
+first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv")}
+lyon_initials = Counter(r["initiales"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux")
+by_initials = {r["initiales"]: r["matricule"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux" and lyon_initials[r["initiales"]] == 1}
+first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in table("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
+
 
 def request(r):
     on = date.fromisoformat(r["date_prevue"])
     return dict(id=r["planif_id"], site=site[r["agence"]], client=r["client_ref"], label=r["client_nom"], machine=r["equipement_id"],
                 priority=r["priorite"], requested=datetime(on.year, on.month, on.day, 7, 0), plan=coverage(r["client_ref"], r["equipement_id"], on),
                 parts=[(r["piece_attendue"], 1.0)] if r["piece_attendue"] else [], slots=[r["creneau_prevu"]], day=on,
+                origin_tech=first_tech.get(r["intervention_origine"]),
                 source="interventions_planifiees.csv")
 
 
@@ -35,8 +42,10 @@ def summary(d, assigned):
     kinds = {r["planif_id"]: d.machines.get(r["equipement_id"], {}).get("type", "") for r in rows}
     spec = sum(1 for pid, t in assigned.items() if kinds[pid] and d.techs[t]["cold"] == (kinds[pid] in COLD))
     parts = sum(1 for r in rows if r["piece_attendue"] and d.van[assigned[r["planif_id"]]].get(r["piece_attendue"], 0) > 0)
+    revisits = [r for r in rows if r["intervention_origine"] in first_tech]
+    same = sum(1 for r in revisits if assigned[r["planif_id"]] == first_tech[r["intervention_origine"]])
     off = sum(1 for r in rows if d.roster.get((assigned[r["planif_id"]], r["date_prevue"])) != "travail")
-    return dict(km=total_km(d), specialty=spec, part_in_van=parts, not_working=off, typed=sum(1 for k in kinds.values() if k))
+    return dict(km=total_km(d), same=same, revisits=len(revisits), specialty=spec, part_in_van=parts, not_working=off, typed=sum(1 for k in kinds.values() if k))
 
 
 # --- What the office planned
@@ -74,7 +83,11 @@ print(f"{'':42}{'office':>10}{'dispatch.py':>14}")
 print(f"{'Estimated km, all technicians':42}{before['km']:>10,.0f}{after['km']:>14,.0f}   ({(after['km'] - before['km']) / before['km']:+.0%})")
 print(f"{'Specialty matches the machine':42}{before['specialty']:>10}{after['specialty']:>14}   of {before['typed']} with a known machine")
 print(f"{'Waiting part already in the van':42}{before['part_in_van']:>10}{after['part_in_van']:>14}   of {waiting} visits with a part")
+print(f"{'Return visit by the same technician':42}{before['same']:>10}{after['same']:>14}   of {before['revisits']} with a known first technician")
 print(f"{'Technician not working that day':42}{before['not_working']:>10}{after['not_working']:>14}   leave, sickness or training in the roster")
+crowded = [(k, len(v)) for (t, on), day in office.booked.items() for k, v in day.items() if len(v) > 1]
+print(f"{'Two-hour slots with 2 or more visits':42}{len(crowded):>10}{0:>14}   one technician, same slot; dispatch.py allows one")
+print(f"{'Visits counted':42}{len(office.stops_all()):>10}{len(ours.stops_all()):>14}")
 changed = sum(1 for k in real if real[k] != mine[k])
 print(f"\nTechnician changed on {changed} of {len(rows)} visits.")
 

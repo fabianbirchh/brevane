@@ -30,6 +30,8 @@ WORK_DAY = (8, 18)  # working hours count from 8:00 to 18:00, Monday to Friday
 
 # specialty is 0: in 24 months of Paris breakdowns, a technician of the other specialty fixed it the first time
 # as often (cold machines 69.9% against 68.9%, kitchen 67.0% both). It is shown, not scored.
+# same_tech is kept as common sense, not as proof: in Paris return visits the same technician fixed 85.7%
+# (126 visits) and another one 89.5% (5,153).
 WEIGHTS = dict(on_time=100, part_in_van=40, specialty=0, senior=10, confirmed=5, same_tech=15, per_visit=-5, per_km=-3)
 
 # Machine types that need refrigeration skills; the rest are kitchen equipment.
@@ -69,6 +71,7 @@ def add_working_hours(start, hours):
 
 
 def deadline(requested, plan, priority):
+    requested = requested.replace(second=0, microsecond=0)
     promise = PROMISE_H.get(plan or "", PROMISE_H[""])
     hours = promise[priority] if isinstance(promise, dict) else promise
     if hours == "day":
@@ -96,7 +99,9 @@ class Dispatcher:
             self.van[r["technicien"]][r["ref"]] = int(r["quantite"])
         self.machines = {r["equipement_id"]: r for r in _table("parc/parc_equipements.csv")}
         self.geo, self.precision = self._load_geo()
-        self.booked = defaultdict(dict)  # (tech, day) -> {slot: request}
+        # (tech, day) -> {slot: [requests]}. The office's schedule sometimes puts two or three visits in one
+        # two-hour slot; we keep them all, but propose at most one per slot.
+        self.booked = defaultdict(lambda: defaultdict(list))
         if schedule:
             for r in _table("interventions/interventions_planifiees.csv"):
                 self.book(r["technicien"], date.fromisoformat(r["date_prevue"]), r["creneau_prevu"],
@@ -125,15 +130,22 @@ class Dispatcher:
 
     # --- bookings
     def book(self, tech, on, slot, request):
-        self.booked[(tech, on)][slot] = request
+        self.booked[(tech, on)][slot].append(request)
 
-    def unbook(self, tech, on, slot):
-        self.booked[(tech, on)].pop(slot, None)
+    def unbook(self, tech, on, slot, request_id):
+        day = self.booked[(tech, on)]
+        day[slot] = [r for r in day[slot] if r["id"] != request_id]
+
+    def busy(self, tech, on, slot):
+        return bool(self.booked.get((tech, on), {}).get(slot))
 
     def stops(self, tech, on):
         """The technician's visits that day, in slot order."""
         day = self.booked.get((tech, on), {})
-        return [(s, day[s]) for s in SLOTS if s in day]
+        return [(s, r) for s in SLOTS for r in day.get(s, [])]
+
+    def stops_all(self):
+        return [r for (t, on) in list(self.booked) for _, r in self.stops(t, on)]
 
     # --- the queue
     def queue(self, requests):
@@ -154,10 +166,11 @@ class Dispatcher:
         return before or DEPOT[self.techs[tech]["site"]], after
 
     def detour(self, tech, on, slot, client):
+        """Extra km to fit this visit between the stop before and the stop after; the day ends back at the site."""
         before, after = self._where(tech, on, slot)
-        p, n, x = self.geo.get(before), self.geo.get(after), self.geo.get(client)
-        if after is None:
-            return km(p, x), before
+        p, n, x = self.geo.get(before), self.geo.get(after or DEPOT[self.techs[tech]["site"]]), self.geo.get(client)
+        if not (p and n and x):
+            return None, before
         return km(p, x) + km(x, n) - km(p, n), before
 
     def candidates(self, request, days, top=3, now=None):
@@ -165,6 +178,8 @@ class Dispatcher:
 
         request: site, client, machine, priority, requested (datetime), plan, parts [(ref, probability)],
         origin_tech (for a return visit), slots (allowed slots, default all).
+        now: the app's clock. Pass it: without it the request time is used, so a slot that began between the
+        request and now could be proposed.
         """
         if "deadline" not in request:
             request["deadline"], request["promise_h"] = deadline(request["requested"], request.get("plan", ""), request.get("priority", "P2"))
@@ -180,7 +195,7 @@ class Dispatcher:
                 for t in self.techs.values():
                     if t["site"] != request["site"] or self.roster.get((t["id"], on.isoformat())) != "travail":
                         continue
-                    if slot in self.booked.get((t["id"], on), {}):
+                    if self.busy(t["id"], on, slot):
                         continue
                     options.append(self._score(t, on, slot, request, needs_cold, kind, end))
         options.sort(key=lambda o: -o["score"])
