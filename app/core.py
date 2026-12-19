@@ -89,23 +89,37 @@ _seed()
 
 
 # --- Parts
+def _locations(ref, site, tech, taken):
+    """Yield the display group and the physical source of its next unit, nearest first."""
+    other = "LYON" if site == "PARIS" else "PARIS"
+    vans = {site: {}, other: {}}
+    for owner, stock in dispatcher.van.items():
+        remaining = stock.get(ref, 0) - taken[ref, owner]
+        if remaining > 0 and owner in dispatcher.techs:
+            vans[dispatcher.techs[owner]["site"]][owner] = remaining
+
+    own = vans[site].pop(tech, 0)
+    if own:
+        yield dict(place="van", qty=own), (ref, tech)
+
+    for depot in (site, other):
+        stock = warehouse.get(ref, {}).get(depot, 0) - taken[ref, depot]
+        if stock > 0:
+            place = "warehouse" if depot == site else "other_site"
+            yield dict(place=place, qty=stock), (ref, depot)
+
+        available = vans[depot]
+        if available:
+            group = dict(place="other_site_van", qty=sum(available.values()))
+            if depot == site:
+                names = [dispatcher.techs[t]["name"] for t in list(available)[:3]]
+                group.update(place="colleague", vans=len(available), who=names)
+            yield group, (ref, next(iter(available)))
+
+
 def where(ref, site, tech=None):
     """Every place inside the company that holds this part, nearest first."""
-    places = []
-    if tech and dispatcher.van[tech].get(ref, 0) > 0:
-        places.append(dict(place="van", qty=dispatcher.van[tech][ref]))
-    if warehouse.get(ref, {}).get(site, 0) > 0:
-        places.append(dict(place="warehouse", qty=warehouse[ref][site]))
-    others = [t for t, van in dispatcher.van.items() if t != tech and van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == site]
-    if others:
-        places.append(dict(place="colleague", qty=sum(dispatcher.van[t][ref] for t in others), vans=len(others), who=[dispatcher.techs[t]["name"] for t in others[:3]]))
-    other = "LYON" if site == "PARIS" else "PARIS"
-    if warehouse.get(ref, {}).get(other, 0) > 0:
-        places.append(dict(place="other_site", qty=warehouse[ref][other]))
-    far = [t for t, van in dispatcher.van.items() if van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == other]
-    if far:
-        places.append(dict(place="other_site_van", qty=sum(dispatcher.van[t][ref] for t in far)))
-    return places
+    return [group for group, _ in _locations(ref, site, tech, Counter())]
 
 
 def likely_parts(req):
@@ -315,12 +329,10 @@ def awaited():
     for r in stuck:
         v = view(r)
         v["found"] = None
-        for w in where(r["need"], r["site"], r["tech"]):
-            key = (w["place"], r["need"], r["site"], r["tech"] if w["place"] == "van" else "")
-            if taken[key] < w["qty"]:
-                taken[key] += 1
-                v["found"] = w
-                break
+        for group, source in _locations(r["need"], r["site"], r["tech"], taken):
+            taken[source] += 1
+            v["found"] = group
+            break
         out.append(v)
     return out
 
