@@ -4,7 +4,7 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
-  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, call: null,
+  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, ptab: null, call: null,
 };
 function newForm() { return { step: 1, machine: null, code: null, text: '', guess: undefined, priority: null, days: [], slots: [] }; }
 
@@ -304,12 +304,12 @@ function viewOffice() {
   const found = o.stuck.filter((r) => r.found), held = o.stuck.filter((r) => r.reserved).length;
   const urgent = o.queue.filter((r) => r.priority === 'P1').length;
   const stat = (key, n, label, hint, alert) => `<button class="stat ${alert ? 'alert' : ''}" data-act="tab" data-tab="${key}" aria-pressed="${S.tab === key}"><b class="num">${n}</b><span>${label}</span><small>${hint}</small></button>`;
-  const body = { plan: officePlan, visits: officeVisits, parts: officeParts, money: officeMoney }[S.tab](o, found);
+  const body = { plan: officePlan, visits: officeVisits, parts: officeParts, money: officeMoney }[S.tab](o);
   return `<div class="desk office">
     <div class="stats">
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
-      ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
+      ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts we already have'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('aucune réservée', 'none reserved yet'))}
       ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : o.counts.owed ? `${plural(o.counts.owed, T('nouvelle', 'new'), T('nouvelles', 'new'))}, ${o.late.count.toLocaleString(locale())} ${T('en retard', 'overdue')} (${money0(o.late.total)})` : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
     ${liveDispatch.conflicts(o.dispatch)}
@@ -364,18 +364,28 @@ function officeVisits(o) {
       <div class="segment">${site(null, T('Toutes', 'All'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div></div>
     ${list.length ? `<div class="card vlist">${list.map(row).join('')}</div>` : `<div class="empty">${q ? T('Aucune visite ne correspond.', 'No visit matches.') : T('Aucune visite ici.', 'No visits here.')}</div>`}</section>`;
 }
-function officeParts(o, found) {
-  const rows = [...found, ...o.stuck.filter((r) => !r.found)];
+// Visits waiting for a part: the ones we can serve from our own stock, what is set aside, and what must be ordered.
+function officeParts(o) {
+  const rows = o.stuck.filter((r) => !S.vsite || r.site === S.vsite).sort((a, b) => `${a.day || '9'}${a.slot}`.localeCompare(`${b.day || '9'}${b.slot}`) || a.priority.localeCompare(b.priority));
+  const where = (r) => (r.reserved ? 'held' : r.found ? 'ours' : 'order');
+  const tabs = [['ours', T('Déjà chez nous', 'We have it')], ['held', T('Réservées', 'Reserved')], ['order', T('À commander', 'To order')]].map(([key, label]) => ({ key, label, rows: rows.filter((r) => where(r) === key) }));
+  const tab = tabs.find((t) => t.key === S.ptab) || tabs[0];
   const action = (r) => !r.found || ['on_the_way', 'on_site'].includes(r.status) ? '' : !r.tech ? `<span class="faint">${T('Planifiez d’abord la visite', 'Schedule the visit first')}</span>`
     : r.reserved ? `<button class="btn ghost small" data-act="reserve" data-id="${r.id}">${T('Annuler', 'Undo')}</button>`
     : `<button class="btn small" data-act="reserve" data-on="1" data-id="${r.id}">${T('Réserver', 'Reserve')}</button>`;
-  return `<section class="stack"><div><h2>${T('Pièces attendues', 'Awaited parts')}</h2>
-    <p class="hint">${T(`${o.stuck.length} visites de la semaine attendent une pièce. Pour ${found.length}, la pièce est déjà dans un magasin ou un camion de Brévane : inutile d’attendre la livraison. Réservez-la et le technicien voit où la prendre.`, `${o.stuck.length} visits this week are waiting for a part. For ${found.length} of them the part is already in a Brévane warehouse or van: no need to wait for the delivery. Reserve it and the technician sees where to take it.`)}</p></div>
-    ${table([T('Client', 'Customer'), T('Pièce', 'Part'), T('Où elle est', 'Where it is'), T('Visite prévue', 'Planned visit'), T('Urgence', 'Urgency'), ''],
-      rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}
-    ${vanKit()}</section>`;
+  const row = (r) => `<div class="vrow prow"><span class="num">${r.day ? `${dayName(r.day)}<br><span class="faint">${slot(r.slot)}</span>` : ''}</span><span><strong>${h(r.customer.name)}</strong>${r.priority === 'P1' ? ' ' + prioTag('P1') : ''}<br><span class="faint">${h(partName(r.parts[0] ? r.parts[0].name : r.need))} · ${h(r.need)}</span></span>
+    <span>${place(r.found)}${r.tech ? `<br><span class="faint">${T('pour ', 'for ')}${h(r.tech.name)}</span>` : ''}</span><span class="vstate">${action(r)}</span></div>`;
+  const n = tab.rows.length;
+  const [title, hint] = { ours: [T(plural(n, 'visite n’a pas besoin d’attendre la livraison', 'visites n’ont pas besoin d’attendre la livraison'), plural(n, 'visit doesn’t need to wait for a delivery', 'visits don’t need to wait for a delivery')), T('La pièce est déjà dans un de nos magasins ou camions. Réservez-la pour le technicien.', 'The part is already in one of our warehouses or vans. Reserve it for the technician.')],
+    held: [T(plural(n, 'pièce réservée', 'pièces réservées'), plural(n, 'part reserved', 'parts reserved')), T('Mises de côté : le technicien voit où les prendre.', 'Set aside: the technician sees where to take them.')],
+    order: [T(plural(n, 'visite doit attendre la livraison', 'visites doivent attendre la livraison'), plural(n, 'visit has to wait for a delivery', 'visits have to wait for a delivery')), T('La pièce n’est nulle part dans l’entreprise.', 'The part is nowhere in the company.')] }[tab.key];
+  const site = (k, label) => `<button aria-pressed="${S.vsite === k}" data-act="site" data-site="${k || ''}">${label}</button>`;
+  return `<section class="stack"><div><h2>${title}</h2><p class="hint">${hint}</p></div>
+    <div class="between vhead"><div class="segment">${tabs.map((t) => `<button aria-pressed="${t === tab}" data-act="ptab" data-key="${t.key}">${t.label} <span class="num">${t.rows.length}</span></button>`).join('')}</div>
+      <div class="segment">${site(null, T('Toutes', 'All'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div></div>
+    ${n ? `<div class="card vlist">${tab.rows.map(row).join('')}</div>` : `<div class="empty">${T('Aucune pièce ici.', 'No parts here.')}</div>`}</section>`;
 }
-// Van kit (app/kit.py): the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
+// Van kit (app/kit.py), shown on the €1M page: the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
 function vanKit() {
   const k = S.kit;
   if (!k) { if (!S.kitAsked) { S.kitAsked = true; api('/api/kit').then((x) => { S.kit = x; render(true); }, () => { S.kitAsked = false; }); } return skeleton(2); }
@@ -736,6 +746,7 @@ const ACTIONS = {
   endcall: () => { S.call = null; S.form = newForm(); },
   caller: async (d) => { S.call.mine = await api('/api/customers/' + d.ref); },
   site: (d) => { S.vsite = d.site || null; },
+  ptab: (d) => { S.ptab = d.key; },
   vtab: (d) => { S.vtab = d.key; S.vq = ''; },
   approve: (d) => post(d.id, 'invoice'),
   ...liveDispatch.actions,

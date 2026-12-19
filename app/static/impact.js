@@ -7,7 +7,7 @@ async function loadImpact() {
   for (const l of I.data.levers) if (I.rate[l.key] == null) I.rate[l.key] = l.rate;
 }
 const IMPACT_ACTIONS = {
-  impactgo: (d) => { S.tab = d.tab; go('office'); },
+  impactgo: (d) => { if (d.tab === 'parts') return document.getElementById('van-kit').scrollIntoView({ behavior: 'smooth' }); S.tab = d.tab; go('office'); },  // the van kit is on this page
 };
 // What each lever is, and what the app does about it.
 const LEVER = () => ({
@@ -19,7 +19,7 @@ const LEVER = () => ({
   fgas: [T('Contrôles d’étanchéité obligatoires en retard', 'Legal leak checks overdue'), T('La lettre au client est rédigée par le code (app/revenue.py) ; pas encore à l’écran.', 'The letter to the customer is written by code (app/revenue.py); not on screen yet.')],
   van_kit: [T('Kit du camion : retours évités', 'Van kit: return visits avoided'), T('Même budget par camion, d’autres pièces : des heures de technicien libérées, qui ne rapportent que si elles vont à du travail facturé.', 'Same budget per van, different parts: technician hours freed, worth money only if they go to billable work.')],
 });
-const SCREEN = () => ({ money: T('Factures', 'Invoices'), visits: T('Visites', 'Visits'), parts: T('Pièces', 'Parts'), plan: T('Planning', 'Plan') });
+const SCREEN = () => ({ money: T('Factures', 'Invoices'), visits: T('Visites', 'Visits'), parts: T('Voir plus bas', 'See below'), plan: T('Planning', 'Plan') });
 // The kit is the only lever that asks for money first: its one-off cost against the limit, and a first step that fits under it.
 const switchLine = (s) => `<br><span>${T(`Pour changer les ${s.vans} camions : ${money0(s.cost)} une fois, non déduits du montant annuel. Au-delà de ${money0(s.limit)}, il faut l’accord du tribunal.`,
   `To switch all ${s.vans} vans: ${money0(s.cost)} once, not taken off the yearly figure. Above ${money0(s.limit)} it needs court approval.`)}${s.first.vans ? ` <strong>${T(`Commencer par ${plural(s.first.vans, 'camion', 'camions')} à ${s.first.site} : ${money0(s.first.cost)}.`,
@@ -56,6 +56,7 @@ function viewImpact() {
     <section class="stack"><h2>${T('De la trésorerie, tout de suite', 'Cash, right now')}</h2>
       <p class="hint">${T('De l’argent déjà gagné qui n’est pas à la banque. Une fois, pas chaque année : il n’est pas dans le total.', 'Money already earned that is not in the bank. Once, not every year: it is not in the total.')}</p>
       <div class="impact-cash">${cash}</div></section>
+    <div id="van-kit" style="scroll-margin-top:80px">${vanKit()}</div>
     <p class="faint">${T(`Données jusqu’au ${h(d.asof)}. Sources : app/million.py, docs/figures.md.`, `Data up to ${h(d.asof)}. Sources: app/million.py, docs/figures.md.`)}</p>
   </div>`;
 }
