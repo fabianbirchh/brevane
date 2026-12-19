@@ -244,22 +244,25 @@ class WorkflowTests(unittest.TestCase):
     def test_reserved_unit_leaves_the_stock_until_released(self):
         first, second = self.request(), self.request()
         ref = next(iter(core.B.catalogue))
-        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+        # One unit in the company, for the office (core.warehouse) and for the live dispatch (dispatcher.stock) alike.
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)), \
+                patch.dict(core.dispatcher.stock, {"PARIS": {ref: 1}, "LYON": {}}):
             for req in (first, second):
                 req.update(waiting=True, need=ref)
             with self.assertRaises(ValueError):
                 core.reserve(first)  # nobody is going yet
-            for req in (first, second):
-                core.assign(req, *self.choice(req))
-            core.reserve(second)
-            core.reserve(second)  # a double click takes one unit
+            core.assign(first, *self.choice(first))  # the live dispatch sets the only unit aside for it
+            self.assertEqual(core.proposals(second), [])  # so it promises no visit to the second customer
+            core.reserve(first)  # the office makes that unit firm
+            core.reserve(first)  # a double click takes one unit
             self.assertEqual(core.warehouse[ref]["PARIS"], 0)
+            self.assertIsNone(first["hold"])
             found = {r["id"]: r["found"] for r in core.awaited()}
-            self.assertIsNone(found[first["id"]])
-            self.assertTrue(found[second["id"]]["reserved"])
+            self.assertIsNone(found[second["id"]])
+            self.assertTrue(found[first["id"]]["reserved"])
             with self.assertRaises(ValueError):
-                core.reserve(first)
-            core.reserve(second, False)
+                core.reserve(second)  # not scheduled, and no unit left
+            core.reserve(first, False)
             self.assertEqual(core.warehouse[ref]["PARIS"], 1)
 
     def test_reserved_part_returns_to_stock_only_if_not_used(self):

@@ -64,7 +64,7 @@ Rounded box: people decide. Diamonds: a check that can send the work back.
 |---|---|---|
 | Claude Opus 5.5 | Claude Code | Loading the data and the figures, the dispatcher, the report reader, the invoice export, the learning loop |
 | Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
-| Claude Haiku 5.5 | Inside the app | Reading the technician's report. It is a short text with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
+| Claude Haiku 5.5 | Inside the app | Reading the technician's report, and the customer's own words when our classifier does not know them all (any language). They are short texts with a fixed answer format, so the cheapest model is enough: about $0.0006 per report and $0.0001 per customer sentence, 1 to 3 seconds |
 
 Each commit names the model that helped write it.
 
@@ -73,6 +73,9 @@ Each commit names the model that helped write it.
 ```mermaid
 flowchart TD
   C(["Customer<br>reports a breakdown"]) --> S["Code: likely fault and parts,<br>learned from past visits"]
+  C -- "words our classifier<br>does not know" --> A["Claude Haiku 5.5:<br>words to one known fault"]
+  A --> C2(["Customer<br>sees the fault, can change it"])
+  C2 --> S
   S --> D["Code: who can go,<br>by distance, part and workload"]
   D --> O(["Office<br>confirms who goes"])
   O --> T(["Technician<br>says what they did"])
@@ -85,11 +88,11 @@ flowchart TD
   I --> Y(["Customer<br>says if it works"])
 ```
 
-Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons.
+Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons, and the customer picks the fault from a list or the office reads their words.
 
 ### Our own model: which part will be missing
 
-We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes). The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
+We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes); Claude Haiku 5.5 does it when they use words it has not seen. The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
 
 The exam: 1,898 visits of June to November 2026 that stopped for lack of a part. The model had not seen them.
 

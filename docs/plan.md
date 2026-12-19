@@ -123,7 +123,7 @@ What it is worth: this brings cash in sooner. It does not raise the yearly resul
 
 | Decision | How | Who has the last word |
 |---|---|---|
-| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`); AI model when it is unsure | Customer picks from the list; office can change it |
+| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`); Claude Haiku 5.5 (`app/report.py`) when it meets words it does not know, in any language | Customer sees the fault before sending and can pick another from the list |
 | Which parts to load | Counts over past breakdowns with the same symptom, machine type and brand (`app/parts.py`) | Technician |
 | Where the part is | November stock count of vans and warehouses | Technician |
 | Who goes | Scores distance, part, level and workload (`app/dispatch.py`) | Office |
@@ -293,7 +293,7 @@ flowchart LR
 | `app/rules.py` | Contract, invoice line by line, doubts, where the part is, payment steps, contract offers and renewals | Done (Pau), checked by `analysis/rules_check.py`. The app uses its payment steps; where the part is and the invoice on screen still come from `core.py` |
 | `app/revenue.py` | Visits not billed yet, contract offer on the invoice, leak-check letters, how each customer pays and the collection queue | Done (Pau), checked by `analysis/revenue_check.py`. The office screen uses the collection queue; the rest is not on a screen yet |
 | `app/export.py` | Invoices as a file with Sage's columns for Paris and EBP's for Lyon | Done; importing it into Sage or EBP is not tested |
-| `app/report.py` | Technician's sentence to parts, minutes and outcome | Done and tested with the real model |
+| `app/report.py` | Technician's sentence to parts, minutes and outcome; customer's words to a fault code when the classifier is not sure | Done and tested with the real model |
 | `app/server.py` | API and pages | Working and online (Fabian) |
 | `app/static/` | One page with the three screens and the learning screen: `index.html`, `app.js`, `learn.js`, `app.css`. French, with an English switch | Working and online (Fabian) |
 
@@ -306,7 +306,7 @@ Agreed first, so we can work at the same time.
 | `GET /api/customers` | Customer | Example customers of both sites, or a search by name with `?q=` |
 | `GET /api/customers/{ref}` | Customer | Their machines, contract and open requests |
 | `POST /api/requests` | Customer, office | New request: machine, symptom or text, slots |
-| `POST /api/understand` | Customer | The fault code behind the customer's own words, by our classifier |
+| `POST /api/understand` | Customer | The fault code behind the customer's own words, by our classifier or, when it is not sure, by the AI model |
 | `GET /api/office` | Office | Requests to schedule, visits of the day, awaited parts, invoices to review and to collect, and the log |
 | `GET /api/technicians` | Technician | Technicians of both sites with their visits |
 | `GET /api/requests/{id}` | All | One request with likely parts and recommended technicians |

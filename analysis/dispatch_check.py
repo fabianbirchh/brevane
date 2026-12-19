@@ -8,30 +8,11 @@ straight line times 1.3, starting and ending at the site: the data has no real r
 """
 import sys
 from collections import Counter
-from datetime import date, datetime
+from pathlib import Path
 
-from brevane import DATA, table, coverage
-
-sys.path.insert(0, str(DATA.parent / "app"))
-from dispatch import COLD, Dispatcher
-
-rows = table("interventions/interventions_planifiees.csv")
-site = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
-
-# Who did the first visit, for return visits. Lyon signs with initials: kept only when they name one technician.
-first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv")}
-lyon_initials = Counter(r["initiales"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux")
-by_initials = {r["initiales"]: r["matricule"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux" and lyon_initials[r["initiales"]] == 1}
-first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in table("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
-
-
-def request(r):
-    on = date.fromisoformat(r["date_prevue"])
-    return dict(id=r["planif_id"], site=site[r["agence"]], client=r["client_ref"], label=r["client_nom"], machine=r["equipement_id"],
-                priority=r["priorite"], requested=datetime(on.year, on.month, on.day, 7, 0), plan=coverage(r["client_ref"], r["equipement_id"], on),
-                parts=[(r["piece_attendue"], 1.0)] if r["piece_attendue"] else [], slots=[r["creneau_prevu"]], day=on,
-                origin_tech=first_tech.get(r["intervention_origine"]),
-                source="interventions_planifiees.csv")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.dispatch import COLD, Dispatcher
+from analysis.replay import first_tech, rows, site, replan, alternatives, original as real
 
 
 def total_km(d):
@@ -50,30 +31,9 @@ def summary(d, assigned):
 
 # --- What the office planned
 office = Dispatcher(schedule=True)
-real = {r["planif_id"]: r["technicien"] for r in rows}
 before = summary(office, real)
 
 # --- What dispatch.py proposes, most urgent first
-def replan(weights=None):
-    ours = Dispatcher(schedule=False, weights=weights)
-    mine = {}
-    for r in rows:
-        if r["statut"] == "en_cours":
-            ours.book(r["technicien"], date.fromisoformat(r["date_prevue"]), r["creneau_prevu"], request(r))
-            mine[r["planif_id"]] = r["technicien"]
-    unplaced = []
-    for q in ours.queue([request(r) for r in rows if r["statut"] != "en_cours"]):
-        best = ours.candidates(q, [q["day"]], top=1)
-        if not best:
-            unplaced.append(q["id"])
-            mine[q["id"]] = real[q["id"]]  # nobody free in that slot: keep the office's choice
-            ours.book(real[q["id"]], q["day"], q["slots"][0], q)
-            continue
-        ours.book(best[0]["tech"], q["day"], q["slots"][0], q)
-        mine[q["id"]] = best[0]["tech"]
-    return ours, mine, unplaced
-
-
 ours, mine, unplaced = replan()
 after = summary(ours, mine)
 
@@ -85,8 +45,21 @@ print(f"{'Specialty matches the machine':42}{before['specialty']:>10}{after['spe
 print(f"{'Waiting part already in the van':42}{before['part_in_van']:>10}{after['part_in_van']:>14}   of {waiting} visits with a part")
 print(f"{'Return visit by the same technician':42}{before['same']:>10}{after['same']:>14}   of {before['revisits']} with a known first technician")
 print(f"{'Technician not working that day':42}{before['not_working']:>10}{after['not_working']:>14}   leave, sickness or training in the roster")
-crowded = [(k, len(v)) for (t, on), day in office.booked.items() for k, v in day.items() if len(v) > 1]
-print(f"{'Two-hour slots with 2 or more visits':42}{len(crowded):>10}{0:>14}   one technician, same slot; dispatch.py allows one")
+def crowded(d):
+    return sum(len(v) > 1 for day in d.booked.values() for v in day.values())
+
+
+print(f"{'Two-hour slots with 2 or more visits':42}{crowded(office):>10}{crowded(ours):>14}")
+for branch in site.values():
+    ids = {r["planif_id"] for r in rows if site[r["agence"]] == branch}
+    distances = []
+    for engine in (office, ours):
+        visits = [r for (tech, on) in engine.booked if engine.techs[tech]["site"] == branch
+                  for _, r in engine.stops(tech, on)]
+        assert Counter(r["id"] for r in visits) == Counter(ids)
+        distances.append(sum(engine.day_plan(t, on)["km"] for t, on in engine.booked if engine.techs[t]["site"] == branch))
+    print(f"{branch}: {len(ids)} visits, {distances[0]:.1f} -> {distances[1]:.1f} estimated km, "
+          f"{sum(bool(r.get('pickup')) for r in visits)} provisional pickups, {len(ids.intersection(unplaced))} unplaced")
 print(f"{'Visits counted':42}{len(office.stops_all()):>10}{len(ours.stops_all()):>14}")
 changed = sum(1 for k in real if real[k] != mine[k])
 print(f"\nTechnician changed on {changed} of {len(rows)} visits.")
@@ -96,3 +69,12 @@ for w in (0, 1, 3, 10):
     d, m, _ = replan(dict(per_km=-w))
     x = summary(d, m)
     print(f"  {w:>2} points/km: {x['km']:>6,.0f} km ({(x['km'] - before['km']) / before['km']:+.0%}), waiting part in the van {x['part_in_van']}")
+
+print("\nSecond pass: same appointments, different office priorities")
+for name, engine in alternatives(ours).items():
+    assignments = {r["id"]: t for t, day in engine.booked for _, r in engine.stops(t, day)}
+    stats = summary(engine, assignments)
+    supply = Counter(r["supply"]["method"] for r in engine.stops_all() if r.get("supply"))
+    changes = sum(real[k] != t for k, t in assignments.items())
+    print(f"{name:12} {stats['km']:,.1f} km | {stats['same']} same technician | {stats['specialty']} specialty "
+          f"| {changes} changed | {crowded(engine)} overlaps | {stats['not_working']} off duty | {dict(supply)}")
