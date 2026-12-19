@@ -81,6 +81,7 @@ main { padding: 28px 20px 80px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { border: 1px solid var(--line); background: var(--paper); border-radius: 999px; padding: 8px 14px; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.chip:disabled { opacity: .35; cursor: default; pointer-events: none; }
 .chip.urgent[aria-pressed="true"] { background: var(--red); border-color: var(--red); }
 textarea, input[type=text], input[type=search], select { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: var(--paper); }
 textarea { min-height: 76px; resize: vertical; }

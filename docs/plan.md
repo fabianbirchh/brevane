@@ -148,7 +148,7 @@ The answer is checked in code before anyone sees it: each part must exist in the
 
 ### Which request goes first: urgency
 1. P1 first: food at risk or the kitchen stopped during service. Then P2, then P3. These are Brévane's own definitions.
-2. Within each level, the one whose deadline is closest: 4 hours for a Premium P1, 24 or 48 working hours for Confort and Essentiel, same day for a P1 and 24 hours for a P2 without a contract.
+2. Within each level, the one whose deadline is closest: 4 hours for a Premium P1, 24 or 48 working hours for Confort and Essentiel, same day for a P1 and 24 hours for a P2 without a contract. A contract never promises later than that, and a customer who chooses a later day gets that day as the deadline.
 3. Then the one that has waited longest.
 
 ### Who goes: closest, then best equipped
