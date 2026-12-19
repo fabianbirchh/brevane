@@ -99,6 +99,16 @@ Each visit the technician confirms goes into the parts model at once, and the ne
 
 Tested on the 1,898 visits that stopped because a part was missing, using only the customer's words, the machine type and its brand. Most of the gain comes in the first six months; after that it is slow and uneven. This is counting in code (`app/learning.py`), not training Claude. Visits closed in the live app are kept in memory and reset when the server restarts.
 
+### How far to trust each suggestion
+
+Every set of suggested parts carries a reliability level. It depends on how much of the odds the three parts hold and on how many similar breakdowns we know. The percentage on screen is not the model's own opinion, which is too optimistic: when it says 84%, it is right 71% of the time. It is how often suggestions at that level held the missing part in past visits.
+
+| Reliability | Before June 2026 | June to November 2026 | Visits, June to November |
+|---|---|---|---|
+| High | 75% | 76% | 849 |
+| Medium | 68% | 68% | 940 |
+| Low | 58% | 65% | 109 |
+
 ## Reproduce the figures
 
 Python 3.9 or later, no packages to install:

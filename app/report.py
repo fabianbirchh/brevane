@@ -140,7 +140,7 @@ def _check(answer, text, candidates, catalogue, usual):
 
     def ask(words, kind, qty):
         fits = sorted((r for r in candidates if family(r) == kind), key=lambda r: (r not in usual, r))
-        choose.setdefault(kind if fits else words, dict(words=words[:80], refs=fits, qty=qty if 0 < qty <= MAX_QTY else 1))
+        choose.setdefault(kind if fits else words, dict(words=words.strip()[:80], refs=fits, qty=qty if 0 < qty <= MAX_QTY else 1))
     written = set(re.findall(r"[A-Z0-9]+(?:-[A-Z0-9]+)+", text.upper()))
     for p in answer.get("parts", []):
         ref = str(p.get("ref", "")).strip().upper()
