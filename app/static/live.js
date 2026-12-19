@@ -72,7 +72,7 @@ const liveDispatch = (() => {
     return `<div class="card settings">
       <div class="setting"><div class="grow"><h3 id="set-auto">${T('Affecter seul les demandes simples','Assign simple requests automatically')}</h3>
         <p class="hint">${T('Les urgences et les cas douteux attendent toujours le bureau.','Urgent and unclear requests always wait for the office.')}</p></div>
-        <button class="switch" role="switch" aria-checked="${state.auto}" aria-labelledby="set-auto" data-act="dispatchMode" data-auto="${!state.auto}"><i></i></button></div>
+        <button class="toggle" role="switch" aria-checked="${state.auto}" aria-labelledby="set-auto" data-act="dispatchMode" data-auto="${!state.auto}"><i></i></button></div>
       <div class="setting"><div class="grow"><h3>${T('Kilomètres en plus acceptés','Extra kilometres allowed')}</h3>
         <p class="hint">${T('Pour envoyer un meilleur technicien que le plus proche. En % des kilomètres de l’agence ce jour-là.','To send a better technician than the nearest one. As a % of the site’s kilometres that day.')}</p></div>
         <div class="segment">${caps.map(([n,label])=>`<button data-act="liveCap" aria-pressed="${(state.cap??'')===n}" data-limit="${n}">${label}</button>`).join('')}</div></div>

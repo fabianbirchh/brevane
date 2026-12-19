@@ -65,9 +65,9 @@ main { padding: 28px 20px 80px; }
 .send + .link { margin-top: 10px; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; } .setting .grow { flex: 1 1 300px; min-width: 0; }
 .setting + .setting { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
-.switch { flex: none; width: 46px; height: 28px; padding: 3px; border: 0; border-radius: 999px; background: var(--line); transition: background .15s; }
-.switch i { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.switch[aria-checked="true"] { background: var(--ink); } .switch[aria-checked="true"] i { transform: translateX(18px); }
+.toggle { flex: none; width: 46px; height: 28px; padding: 3px; border: 0; border-radius: 999px; background: var(--line); transition: background .15s; }
+.toggle i { display: block; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggle[aria-checked="true"] { background: var(--ink); } .toggle[aria-checked="true"] i { transform: translateX(18px); }
 .segment { display: flex; flex-wrap: wrap; background: var(--mist); border-radius: 999px; padding: 3px; }
 .segment button { border: 0; background: none; border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--soft); }
 .segment button[aria-pressed="true"] { background: var(--ink); color: #fff; }
