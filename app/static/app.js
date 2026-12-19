@@ -307,7 +307,7 @@ function viewOffice() {
   const urgent = o.queue.filter((r) => r.priority === 'P1').length;
   const stat = (key, n, label, hint, alert) => `<button class="stat ${alert ? 'alert' : ''}" data-act="tab" data-tab="${key}" aria-pressed="${S.tab === key}"><b class="num">${n}</b><span>${label}</span><small>${hint}</small></button>`;
   const body = { plan: officePlan, visits: officeVisits, parts: officeParts, money: officeMoney }[S.tab](o, found);
-  return `<div class="desk">
+  return `<div class="desk office">
     <div class="stats">
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
@@ -316,8 +316,9 @@ function viewOffice() {
     </div>
     ${liveDispatch.conflicts(o.dispatch)}
     ${body}
+    <footer class="desk-foot">${S.tab === 'plan' && !S.call ? dispatchTools(o) : ''}
     <section class="stack"><button class="fold" data-act="log" aria-expanded="${!!S.log}">${T('Journal', 'Activity log')}<span class="faint">${o.log.length ? '' : T('aucune action pour le moment', 'no action yet')}</span></button>
-      ${S.log && o.log.length ? `<div class="log">${o.log.slice(0, 8).map(logLine).join('')}</div>` : ''}</section>
+      ${S.log && o.log.length ? `<div class="log">${o.log.slice(0, 8).map(logLine).join('')}</div>` : ''}</section></footer>
   </div>`;
 }
 // A customer who phones: the office answers the same four questions for them.
@@ -336,10 +337,9 @@ function officePlan(o) {
   const open = S.pick === '' ? null : o.queue.find((r) => r.id === S.pick) || o.queue[0];
   return `<section class="stack"><div class="between"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2>${o.queue.length > 1 ? `<p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p>` : ''}</div>
       <button class="btn ghost small" data-act="call">${T('+ Un client appelle', '+ A customer is calling')}</button></div>
-    ${o.queue.length ? o.queue.map((r) => requestCard(r, open === r)).join('') : `<div class="empty">${T('Rien à planifier. Les demandes des clients arrivent ici.', 'Nothing to schedule. Customer requests arrive here.')}</div>`}</section>
-    ${dispatchTools(o)}`;
+    ${o.queue.length ? o.queue.map((r) => requestCard(r, open === r)).join('') : `<div class="empty">${T('Rien à planifier. Les demandes des clients arrivent ici.', 'Nothing to schedule. Customer requests arrive here.')}</div>`}</section>`;
 }
-// What is set once and rarely touched: folded under the requests.
+// What is set once and rarely touched: folded at the foot of the page.
 function dispatchTools(o) {
   return `<section class="stack"><button class="fold" data-act="tools" aria-expanded="${!!S.tools}">${T('Réglages des tournées', 'Dispatch settings')}<span class="faint">${o.dispatch && o.dispatch.auto ? T('affectation automatique', 'automatic dispatch is on') : T('le bureau valide chaque visite', 'the office approves every visit')}</span></button>
     ${S.tools ? liveDispatch.settings(o.dispatch) : ''}</section>`;

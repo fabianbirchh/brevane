@@ -71,6 +71,9 @@ main { padding: 28px 20px 80px; }
 .segment { display: flex; flex-wrap: wrap; background: var(--mist); border-radius: 999px; padding: 3px; }
 .segment button { border: 0; background: none; border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--soft); }
 .segment button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+/* Settings and log sit at the foot of the page, also when there is little above them */
+.office { display: flex; flex-direction: column; min-height: calc(100vh - 63px - 28px - 24px); } main:has(.office) { padding-bottom: 24px; }
+.desk-foot { display: grid; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
 .fold { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; text-align: left; background: none; border: 0; padding: 0; font-size: 14px; font-weight: 500; }
 .fold::before { content: "+"; width: 10px; } .fold[aria-expanded="true"]::before { content: "−"; } .fold .faint { font-weight: 400; }
 .time { min-width: 46px; }
