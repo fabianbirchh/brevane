@@ -4,7 +4,7 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
-  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, ptab: null, call: null,
+  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, ptab: null, mtab: null, steps: false, call: null,
 };
 function newForm() { return { step: 1, machine: null, code: null, text: '', guess: undefined, priority: null, days: [], slots: [] }; }
 
@@ -442,7 +442,6 @@ function officeMoney(o) {
     formal: T('Mise en demeure', 'Formal notice'), lawyer: T('Avocat ou cabinet de recouvrement', 'Lawyer or collection agency') };
   const STEP_WHY = { first: T('aucun rappel envoyé', 'no reminder sent yet'), second: T('un rappel déjà envoyé', 'one reminder already sent'),
     formal: T('deux rappels déjà envoyés', 'two reminders already sent'), lawyer: T('trois relances ou plus déjà envoyées', 'three or more already sent') };
-  const PAYER = { 'at risk': T('À risque', 'At risk'), 'slow but pays': T('Paie en retard', 'Pays late'), 'pays on time': T('Paie à temps', 'Pays on time'), 'new customer': T('Nouveau client', 'New customer') };
   const n0 = (x) => x.toLocaleString(locale()), euros = money0;
   const nextStep = (x) => `${x.step === 'wait' ? T(`Rien avant le ${dayName(x.on)}`, `Nothing until ${dayName(x.on)}`) : STEP_NAME[x.step]}${x.person ? `<br><span class="faint">${x.chain ? T('Chaîne : une personne décide', 'Chain: a person decides') : T('Une personne décide', 'A person decides')}</span>` : ''}`;
   const billCard = (r) => {
@@ -456,66 +455,51 @@ function officeMoney(o) {
       <p class="faint source">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</p>
       ${action ? `<div>${action}</div>` : ''}</article>`;
   };
-  const L = o.late;
   const file = (site, label) => o.export[site] ? `<a class="btn ghost small" href="/api/export/${site.toLowerCase()}" download>${label} (${plural(o.export[site], T('facture', 'invoice'), T('factures', 'invoices'))})</a>` : '';
   const files = file('PARIS', T('Télécharger pour Sage, Paris', 'Download for Sage, Paris')) + file('LYON', T('Télécharger pour EBP, Lyon', 'Download for EBP, Lyon'));
-  return `<section class="stack"><div><h2>${T('Factures des visites faites avec Sitôt', 'Invoices of the visits done through Sitôt')}</h2><p class="hint">${T('Calculées par le code selon le contrat et le tarif de l’agence. Les douteuses attendent votre validation.', 'Calculated by code from the contract and the site’s price list. Doubtful ones wait for your approval.')}</p></div>
-      ${o.billed.length ? `<div class="two">${[...o.billed].sort((a, b) => (bill(b).invoice.status === 'to_review') - (bill(a).invoice.status === 'to_review')).map(billCard).join('')}</div>` : `<div class="empty">${T('Pas encore de facture. Elle apparaît ici dès qu’un technicien termine une visite.', 'No invoice yet. It appears here as soon as a technician finishes a visit.')}</div>`}
-      ${files ? `<div class="stack"><div class="chips">${files}</div><p class="hint">${T('Factures confirmées par le client, avec les colonnes du logiciel de chaque agence. Le numéro de facture est attribué par le logiciel.', 'Invoices confirmed by the customer, with the columns of each site’s software. The software assigns the invoice number.')}</p></div>` : ''}</section>
-    <section class="stack"><div><h2>${T('Factures de visites en retard dans les livres', 'Overdue visit invoices in the books')}</h2>
-      <p class="hint">${T(`${n0(L.count)} factures, ${euros(L.total)} TTC, au ${dayName(L.on)}, dont ${n0(L.never)} jamais relancées. Environ ${euros(L.at_risk)} risquent de rester impayés.`, `${n0(L.count)} invoices, ${euros(L.total)} including VAT, on ${dayName(L.on)}. ${n0(L.never)} were never chased. About ${euros(L.at_risk)} may stay unpaid.`)}</p></div>
-      <div class="four">${Object.keys(STEP_NAME).map((k) => `<div class="card"><b class="num">${n0(L.steps[k] || 0)}</b>${STEP_NAME[k]}<div class="faint">${STEP_WHY[k]}. ${L.person[k] === L.steps[k] ? T('Une personne décide.', 'A person decides.') : T(`Automatique, sauf ${n0(L.person[k] || 0)} pour des chaînes.`, `Automatic, except ${n0(L.person[k] || 0)} for chains.`)}</div></div>`).join('')}</div>
-      <p class="hint">${T(`Aucune étape n’est sautée. Pour ${n0(L.steps.wait || 0)} factures, le dernier rappel est encore récent : rien à faire aujourd’hui. Dans cette démo rien n’est envoyé.`, `No step is skipped. For ${n0(L.steps.wait || 0)} invoices the last reminder is still recent: nothing to do today. In this demo nothing is sent.`)}</p>
-      <div><h3>${T('À appeler en premier', 'Call these first')}</h3><p class="hint">${T('Classées par argent en jeu : montant × part des factures semblables, en retard il y a trois mois, toujours impayées. C’est une estimation.', 'Ordered by money at risk: amount × share of similar invoices, overdue three months ago, that are still unpaid. It is an estimate.')}</p></div>
-      ${table([T('Facture', 'Invoice'), T('Client', 'Customer'), '>' + T('Montant TTC', 'Amount incl. VAT'), '>' + T('Risque d’impayé', 'Risk of non-payment'), '>' + T('Jours de retard', 'Days late'), '>' + T('Relances', 'Reminders sent'), T('Étape suivante', 'Next step')],
-        L.top.map((x) => `<tr><td class="nw">${h(x.number)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${x.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${PAYER[x.profile].toLowerCase()}</span></td><td class="r">${money(x.amount)}</td><td class="r">${pct(x.chance)}</td><td class="r">${x.late}</td><td class="r">${x.reminders}</td><td>${nextStep(x)}</td></tr>`))}
-      <p class="faint">${T('Les 12 premières. Source : ', 'The first 12. Source: ')}${h(L.source)}</p></section>
-    ${earnMoney(o.earn, n0, euros)}
-    ${followMoney(o.follow, n0, euros)}`;
-}
-// Money already earned and not billed yet, and customers a contract would have saved money (app/revenue.py).
-// Late legal leak checks, first at customers a technician already visits this week, and contracts to renew (app/core.py follow()).
-function followMoney(f, n0, euros) {
-  if (!f) return '';
-  const F = f.fgas, R = f.renewals, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
-  const done = (x) => `<span class="tag ok">${{ leak_check_added: T('Ajouté à la visite', 'Added to the visit'), leak_letter_sent: T('Lettre envoyée', 'Letter sent'), renewal_sent: T('Envoyé', 'Sent') }[x.done]}</span>`;
-  const leakAct = (x) => x.done ? done(x) : `<button class="btn small" data-act="follow" data-kind="fgas" data-id="${h(x.machine)}">${x.visit ? T('Ajouter à la visite', 'Add to the visit') : T('Envoyer la lettre', 'Send the letter')}</button>`;
-  return `<section class="stack"><div><h2>${T('Contrôles d’étanchéité obligatoires en retard', 'Legal leak checks overdue')}</h2>
-      <p class="hint">${T(`${n0(F.count)} machines sans contrat, chez des clients vus cette année, ont leur contrôle F-gas en retard : ${euros(F.total)} HT au tarif. Pour ${n0(F.nearby)} d’entre elles (${euros(F.nearby_total)}), un technicien est déjà chez le client cette semaine : le contrôle se fait pendant la visite, sans trajet en plus. Le client doit accepter ; la lettre est prête.`,
-        `${n0(F.count)} machines without a contract, at customers seen this year, are late for their F-gas check: ${euros(F.total)} excl. VAT at the price list. For ${n0(F.nearby)} of them (${euros(F.nearby_total)}) a technician is already going to the customer this week: the check is done during that visit, with no extra trip. The customer has to agree; the letter is ready.`)}</p></div>
-      ${table([T('Client', 'Customer'), T('Machine', 'Machine'), T('Dernier contrôle', 'Last check'), T('Visite prévue', 'Planned visit'), '>' + T('Prix HT', 'Price excl. VAT'), ''],
-        F.top.map((x) => `<tr><td><strong>${h(x.customer)}</strong><br><span class="faint">${site(x.site)}</span><details><summary class="faint">${T('Lettre au client', 'Letter to the customer')}</summary><p class="quote">${h(x.letter)}</p></details></td>
-          <td>${h(x.machine)}<br><span class="faint">${String(x.tonnes).replace('.', T(',', '.'))} t CO2e · ${T(`tous les ${x.every === 365 ? 12 : 6} mois`, `every ${x.every === 365 ? 12 : 6} months`)}</span></td>
-          <td class="nw">${x.last ? dayName(x.last) : `<span class="tag wait">${T('Aucun', 'None on record')}</span>`}</td>
-          <td class="nw">${x.visit ? `${dayName(x.visit.day)}, ${x.visit.slot.slice(0, 5)}<br><span class="faint">${h(x.visit.id)}</span>` : '<span class="faint">—</span>'}</td>
-          <td class="r">${money(x.price)}</td><td class="r">${leakAct(x)}</td></tr>`))}
-      <p class="faint">${T('Les 12 premières, celles déjà sur la route d’abord. Seuil : 5 t CO2 équivalent (règlement F-gas). Lettre rédigée par le code, pas par l’IA. Source : ', 'The first 12, those already on a route first. Threshold: 5 t CO2 equivalent (F-gas regulation). Letter written by code, not by AI. Source: ')}${h(F.source)}</p></section>
-    <section class="stack"><div><h2>${T('Contrats à renouveler', 'Contracts to renew')}</h2>
-      <p class="hint">${T(`${n0(R.count)} contrats à reconduction expresse finissent dans les 90 jours (${euros(R.total)} HT par an). Sans signature du client, ils s’arrêtent. Les conditions demandent la proposition au plus tard un mois avant la fin. ${n0(R.lapsed)} sont déjà échus depuis moins de 90 jours.`,
-        `${n0(R.count)} contracts with express renewal end within 90 days (${euros(R.total)} excl. VAT a year). Without the customer's signature they stop. The conditions ask for the proposal one month before the end at the latest. ${n0(R.lapsed)} already ended in the last 90 days.`)}</p></div>
-      ${table([T('Contrat', 'Contract'), T('Client', 'Customer'), T('Fin', 'Ends'), '>' + T('Prix annuel HT', 'Yearly price excl. VAT'), T('À faire', 'Next step'), ''],
-        R.top.map((x) => `<tr><td class="nw">${h(x.contract)}<br><span class="faint">${h(x.tier)}</span></td><td><strong>${h(x.customer)}</strong></td>
-          <td class="nw">${dayName(x.end)}<br><span class="tag ${x.days_left <= 7 ? 'now' : x.days_left <= 30 ? 'wait' : ''}">${T(`${x.days_left} j`, plural(x.days_left, 'day', 'days'))}</span></td>
-          <td class="r">${euros(x.price)}</td><td>${h(x.step)}<br><span class="faint">${h(x.who)}</span></td>
-          <td class="r">${x.done ? done(x) : `<button class="btn small" data-act="follow" data-kind="renewal" data-id="${h(x.contract)}">${T('Marquer envoyé', 'Mark as sent')}</button>`}</td></tr>`))}
-      <p class="faint">${T('Les 12 plus proches. Étape calculée par le code (app/rules.py). Source : ', 'The 12 closest. Step worked out by code (app/rules.py). Source: ')}${h(R.source)}</p></section>`;
-}
-function earnMoney(e, n0, euros) {
-  if (!e) return '';
-  const U = e.unbilled, O = e.offers, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
-  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, plural(d, 'day', 'days'))}</span>`;
-  return `<section class="stack"><div><h2>${T('Visites faites, pas encore facturées', 'Visits done, not billed yet')}</h2>
-      <p class="hint">${T(`${n0(U.count)} visites, ${euros(U.total)} HT, encore facturables : après ${U.limit} jours, une visite n’est jamais facturée. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}), ce n’est plus le délai normal. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`,
-        `${n0(U.count)} visits, ${euros(U.total)} excl. VAT, can still be billed: after ${U.limit} days a visit is never billed. ${n0(U.late)} have waited over a week (${euros(U.late_total)}), longer than the normal delay. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`)}</p></div>
-      ${table([T('Visite', 'Visit'), T('Client', 'Customer'), T('Faite le', 'Done on'), '>' + T('Montant HT', 'Amount excl. VAT'), '>' + T('Reste pour facturer', 'Left to bill')],
-        U.top.map((x) => `<tr><td class="nw">${h(x.visit)}</td><td><strong>${h(x.customer)}</strong><br><span class="faint">${site(x.site)}</span></td><td class="nw">${dayName(x.day)}</td><td class="r">${money(x.amount)}</td><td class="r">${left(x.days_left)}</td></tr>`))}
-      <p class="faint">${T('Les 12 plus urgentes. Montant calculé par le code au tarif de l’agence. Source : interventions_idf.csv, interventions_lyon.csv', 'The 12 most urgent. Amount calculated by code from the site’s price list. Source: interventions_idf.csv, interventions_lyon.csv')}</p></section>
-    <section class="stack"><div><h2>${T('Clients qui auraient payé moins avec un contrat', 'Customers who would have paid less with a contract')}</h2>
-      <p class="hint">${T(`${n0(O.count)} clients sans contrat, 3 pannes ou plus en 12 mois. Sur leurs visites passées, le meilleur contrat leur aurait fait économiser ${euros(O.saving)} au total. C’est le passé, pas une promesse : l’offre s’imprime sur leur prochaine facture, sans garantie d’économie.`,
-        `${n0(O.count)} customers without a contract, 3 or more breakdowns in 12 months. On their past visits, the best contract would have saved them ${euros(O.saving)} in all. That is the past, not a promise: the offer is printed on their next invoice, with no savings guarantee.`)}</p></div>
-      ${table([T('Client', 'Customer'), '>' + T('Pannes', 'Breakdowns'), '>' + T('Payé sur 12 mois', 'Paid in 12 months'), T('Contrat', 'Contract'), '>' + T('Avec ce contrat', 'With this contract'), '>' + T('Économie', 'Saving')],
-        O.top.map((x) => `<tr><td><strong>${h(x.customer)}</strong><br><span class="faint">${plural(x.machines, 'machine', T('machines', 'machines'))}</span>${x.footer ? `<details><summary class="faint">${T('Texte sur sa prochaine facture', 'Text on their next invoice')}</summary><p class="quote">${h(x.footer).replace(/\n/g, '<br>')}</p></details>` : ''}</td><td class="r">${x.breakdowns}</td><td class="r">${money(x.paid)}</td><td>${h(x.tier)}<br><span class="faint">${euros(x.fee)} ${T('par an', 'a year')}</span></td><td class="r">${money(x.total)}</td><td class="r"><strong>${euros(x.saving)}</strong></td></tr>`))}
-      <p class="faint">${T('Les 8 premiers. Calcul au tarif 2026 sur les visites des 12 derniers mois. Source : ', 'The first 8. Priced with the 2026 list on the last 12 months of visits. Source: ')}${h(O.source)}, conditions_contrats_2026.md</p></section>`;
+  const L = o.late, U = o.earn.unbilled, O = o.earn.offers, R = o.follow.renewals, F = o.follow.fgas;
+  const city = (k) => (k === 'PARIS' ? 'Paris' : 'Lyon'), left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 30 ? 'wait' : ''}">${d ? T(`${d} j`, plural(d, 'day', 'days')) : T('aujourd’hui', 'today')}</span>`;
+  // Every list reads the same: the money, who, what comes next, and the one thing to do.
+  const row = (sum, under, name, about, next, act, more = '') => `<div class="vrow mrow"><span class="num"><strong>${sum}</strong><br><span class="faint">${under}</span></span><span><strong>${h(name)}</strong><br><span class="faint">${about}</span>${more}</span><span>${next}</span><span class="vstate">${act}</span></div>`;
+  const rows = (list) => `<div class="card vlist">${list.join('')}</div>`, letter = (title, text) => `<details><summary>${title}</summary><p class="quote">${h(text).replace(/\n/g, '<br>')}</p></details>`;
+  const follow = (x, kind, id, label) => x.done ? `<span class="tag ok">${{ leak_check_added: T('Ajouté', 'Added'), leak_letter_sent: T('Lettre envoyée', 'Letter sent'), renewal_sent: T('Envoyé', 'Sent') }[x.done]}</span>` : `<button class="btn small" data-act="follow" data-kind="${kind}" data-id="${h(id)}">${label}</button>`;
+  const chased = (x) => T(`${x.late} jours de retard, `, `${x.late} days late, `) + (x.reminders ? plural(x.reminders, T('rappel', 'reminder'), T('rappels', 'reminders')) : T('jamais relancée', 'never chased'));
+  const TODO = { sales: T('Appeler et envoyer la proposition', 'Call and send the proposal'), 'contract manager': T('Envoyer la proposition', 'Send the proposal') };
+  const lists = {
+    new: { label: T('Nouvelles', 'New'), n: o.billed.length, title: T('Factures des visites faites avec Sitôt', 'Invoices of the visits done through Sitôt'),
+      hint: T('Calculées au tarif et selon le contrat. Seules les douteuses attendent votre validation.', 'Calculated from the price list and the contract. Only doubtful ones wait for your approval.'),
+      body: () => o.billed.length ? `<div class="two">${[...o.billed].sort((a, b) => (bill(b).invoice.status === 'to_review') - (bill(a).invoice.status === 'to_review')).map(billCard).join('')}</div>${files ? `<div class="chips">${files}</div>` : ''}`
+        : `<div class="empty">${T('Pas encore de facture. Elle apparaît ici dès qu’un technicien termine une visite.', 'No invoice yet. It appears here as soon as a technician finishes a visit.')}</div>`,
+      foot: files ? T('Fichiers : factures confirmées par le client, aux colonnes du logiciel de chaque agence, qui attribue le numéro.', 'Files: invoices confirmed by the customer, with the columns of each site’s software, which assigns the number.') : '' },
+    late: { label: T('En retard', 'Overdue'), n: L.count, title: T(`${n0(L.count)} factures en retard : ${euros(L.total)}`, `${n0(L.count)} overdue invoices: ${euros(L.total)}`),
+      hint: T(`${n0(L.never)} n’ont jamais été relancées. Commencez par ces ${L.top.length} : c’est là qu’il y a le plus à perdre.`, `${n0(L.never)} were never chased. Start with these ${L.top.length}: they have the most to lose.`),
+      body: () => rows(L.top.map((x) => row(money(x.amount), T(`risque ${pct(x.chance)}`, `${pct(x.chance)} risk`), x.customer, `${h(x.number)} · ${city(x.site)} · ${chased(x)}`, nextStep(x), '')))
+        + `<button class="fold" data-act="steps" aria-expanded="${!!S.steps}">${T('Comment chaque facture est relancée', 'How each invoice is chased')}</button>${S.steps ? `<div class="four">${Object.keys(STEP_NAME).map((k) => `<div class="card"><b class="num">${n0(L.steps[k] || 0)}</b>${STEP_NAME[k]}<div class="faint">${STEP_WHY[k]}. ${L.person[k] === L.steps[k] ? T('Une personne décide.', 'A person decides.') : T(`Automatique, sauf ${n0(L.person[k] || 0)} pour des chaînes.`, `Automatic, except ${n0(L.person[k] || 0)} for chains.`)}</div></div>`).join('')}</div>
+          <p class="hint">${T(`Aucune étape n’est sautée. Pour ${n0(L.steps.wait || 0)} factures, le dernier rappel est récent : rien à faire aujourd’hui.`, `No step is skipped. For ${n0(L.steps.wait || 0)} invoices the last reminder is recent: nothing to do today.`)}</p>` : ''}`,
+      foot: T(`Montants TTC, au ${dayName(L.on)}. Risque : part des factures semblables, en retard il y a trois mois, toujours impayées. À ce rythme, environ ${euros(L.at_risk)} resteraient impayés (estimation). Dans cette démo rien n’est envoyé. Source : `, `Amounts including VAT, on ${dayName(L.on)}. Risk: share of similar invoices, overdue three months ago, that are still unpaid. At that rate about ${euros(L.at_risk)} would stay unpaid (estimate). In this demo nothing is sent. Source: `) + h(L.source) },
+    bill: { label: T('À facturer', 'To bill'), n: U.count, title: T(`${n0(U.count)} visites faites, pas encore facturées : ${euros(U.total)}`, `${n0(U.count)} visits done, not billed yet: ${euros(U.total)}`),
+      hint: T(`Après ${U.limit} jours, une visite n’est plus jamais facturée. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`, `After ${U.limit} days a visit is never billed. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`),
+      body: () => rows(U.top.map((x) => row(money(x.amount), T('HT', 'excl. VAT'), x.customer, `${h(x.visit)} · ${city(x.site)}`, `${T('Faite le ', 'Done on ')}${dayName(x.day)}`, `${left(x.days_left)} <span class="faint">${T('restants', 'left')}</span>`))),
+      foot: T(`Les ${U.top.length} plus urgentes, au tarif de l’agence. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}). Source : `, `The ${U.top.length} most urgent, at the site’s price list. ${n0(U.late)} have waited over a week (${euros(U.late_total)}). Source: `) + 'interventions_idf.csv, interventions_lyon.csv' },
+    renew: { label: T('Contrats à renouveler', 'Contracts to renew'), n: R.count, title: T(`${n0(R.count)} contrats finissent dans les 90 jours : ${euros(R.total)} par an`, `${n0(R.count)} contracts end within 90 days: ${euros(R.total)} a year`),
+      hint: T('Sans la signature du client, ils s’arrêtent.', 'Without the customer’s signature they stop.'),
+      body: () => rows(R.top.map((x) => row(euros(x.price), T('HT par an', 'excl. VAT a year'), x.customer, `${h(x.contract)} · ${h(x.tier)} · ${TODO[x.who] || h(x.step)}`, `${T('Finit le ', 'Ends ')}${dayName(x.end)} ${left(x.days_left)}`, follow(x, 'renewal', x.contract, T('Marquer envoyé', 'Mark as sent'))))),
+      foot: T(`Les ${R.top.length} plus proches. La proposition part au plus tard un mois avant la fin. ${n0(R.lapsed)} autres ont fini ces 90 derniers jours. Source : `, `The ${R.top.length} closest. The proposal goes out one month before the end at the latest. ${n0(R.lapsed)} others ended in the last 90 days. Source: `) + h(R.source) },
+    leaks: { label: T('Contrôles de fuite', 'Leak checks'), n: F.nearby, title: T(`${n0(F.nearby)} contrôles de fuite en retard, sans trajet en plus : ${euros(F.nearby_total)}`, `${n0(F.nearby)} overdue leak checks with no extra trip: ${euros(F.nearby_total)}`),
+      hint: T('Un technicien va déjà chez ces clients cette semaine. Le client doit accepter : la lettre est prête.', 'A technician already goes to these customers this week. The customer has to agree: the letter is ready.'),
+      body: () => rows(F.top.map((x) => row(money(x.price), T('HT', 'excl. VAT'), x.customer, `${h(x.machine)} · ${city(x.site)} · ${x.last ? T('dernier contrôle ', 'last check ') + new Date(x.last).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : T('aucun contrôle connu', 'no check on record')}`, x.visit ? `${T('Visite ', 'Visit ')}${dayName(x.visit.day)}, ${x.visit.slot.slice(0, 5)}<br><span class="faint">${h(x.visit.id)}</span>` : `<span class="faint">${T('Aucune visite prévue', 'No visit planned')}</span>`,
+        follow(x, 'fgas', x.machine, x.visit ? T('Ajouter', 'Add to visit') : T('Envoyer', 'Send letter')), letter(T('Lettre au client', 'Letter to the customer'), x.letter)))),
+      foot: T(`${n0(F.count)} machines sans contrat sont en retard en tout (${euros(F.total)} HT au tarif). Obligatoire dès 5 t CO2 équivalent (règlement F-gas). Lettre rédigée par le code, pas par l’IA. Source : `, `${n0(F.count)} machines without a contract are overdue in all (${euros(F.total)} excl. VAT at the price list). Required from 5 t CO2 equivalent (F-gas regulation). Letter written by code, not by AI. Source: `) + h(F.source) },
+    offers: { label: T('Contrats à proposer', 'Contracts to offer'), n: O.count, title: T(`${n0(O.count)} clients auraient payé moins avec un contrat`, `${n0(O.count)} customers would have paid less with a contract`),
+      hint: T('L’offre s’imprime sur leur prochaine facture.', 'The offer is printed on their next invoice.'),
+      body: () => rows(O.top.map((x) => row(euros(x.saving), T('économie', 'saving'), x.customer, T(`${plural(x.breakdowns, 'panne', 'pannes')}, ${euros(x.paid)} payés en 12 mois`, `${plural(x.breakdowns, 'breakdown', 'breakdowns')}, ${euros(x.paid)} paid in 12 months`), `${h(x.tier)}, ${euros(x.fee)} ${T('par an', 'a year')}<br><span class="faint">${T(`total avec ce contrat ${euros(x.total)}`, `total with this contract ${euros(x.total)}`)}</span>`, '', x.footer ? letter(T('Texte sur sa facture', 'Text on their invoice'), x.footer) : ''))),
+      foot: T(`Les ${O.top.length} premiers, sans contrat et avec 3 pannes ou plus en 12 mois, au tarif 2026. ${euros(O.saving)} d’économie au total sur le passé : pas une promesse. Source : `, `The first ${O.top.length}, without a contract and with 3 or more breakdowns in 12 months, at 2026 prices. ${euros(O.saving)} saved in all on past visits: not a promise. Source: `) + `${h(O.source)}, conditions_contrats_2026.md` },
+  };
+  const key = lists[S.mtab] ? S.mtab : o.counts.review || o.counts.owed ? 'new' : 'late', it = lists[key];
+  S.mtab = key;  // stay on this list when its last invoice is dealt with
+  return `<section class="stack"><div><h2>${it.title}</h2><p class="hint">${it.hint}</p></div>
+    <div class="segment">${Object.entries(lists).map(([k, t]) => `<button aria-pressed="${k === key}" data-act="mtab" data-key="${k}">${t.label} <span class="num">${n0(t.n)}</span></button>`).join('')}</div>
+    ${it.body()}${it.foot ? `<p class="faint source">${it.foot}</p>` : ''}</section>`;
 }
 // One request: closed it is a line; open it answers who to send, then what to load.
 function requestCard(r, open) {
@@ -784,11 +768,13 @@ const ACTIONS = {
   why: (d) => { S.why = S.why === d.id ? null : d.id; },
   tools: () => { S.tools = !S.tools; },
   log: () => { S.log = !S.log; },
-  tab: (d) => { S.tab = d.tab; if (S.call) ACTIONS.endcall(); },
+  tab: (d) => { S.tab = d.tab; S.mtab = null; S.quiet = true; if (S.call) ACTIONS.endcall(); },
   call: () => { S.call = { q: '', found: [], mine: null }; S.form = newForm(); },
   endcall: () => { S.call = null; S.form = newForm(); },
   caller: async (d) => { S.call.mine = await api('/api/customers/' + d.ref); },
   site: (d) => { S.vsite = d.site || null; },
+  mtab: (d) => { S.mtab = d.key; S.quiet = true; },
+  steps: () => { S.steps = !S.steps; },
   ptab: (d) => { S.ptab = d.key; },
   vtab: (d) => { S.vtab = d.key; S.vq = ''; },
   approve: (d) => post(d.id, 'invoice'),
