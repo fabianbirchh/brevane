@@ -4,12 +4,13 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
+  known: {}, quiet: true, offline: false,
 };
 function newForm() { return { machine: null, code: null, text: '', priority: null, days: [], slots: [] }; }
 
 const T = (fr, en) => (S.lang === 'fr' ? fr : en);
 const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const api = (path, body) => fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => r.json());
+const api = (path, body) => fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}).then((r) => { S.offline = false; return r.json(); }, (e) => { S.offline = true; throw e; });
 const locale = () => (S.lang === 'fr' ? 'fr-FR' : 'en-GB');
 const money = (x) => new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }).format(x);
 const dayName = (iso) => new Date(iso).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
@@ -145,16 +146,34 @@ const prioTag = (p) => `<span class="tag ${p === 'P1' ? 'p1' : ''}">${T(...(PRIO
 const step = (n, text) => `<h3><span class="step">${n}</span>${text}</h3>`;
 const foot = () => `<p class="faint foot">${T('La démo est figée au mardi 1 décembre 2026 à 09:30, le moment du planning réel de Brévane. Entreprise et données fictives.', 'The demo is frozen at Tuesday 1 December 2026, 09:30, the moment of Brévane’s real schedule. Fictional company and data.')}</p>`;
 
+// A request that just arrived or just changed step is tinted for a moment, so the eye finds it.
+function fresh(r) {
+  const key = r.id + r.status;
+  if (!(key in S.known)) S.known[key] = S.quiet ? 0 : Date.now();
+  const age = Date.now() - S.known[key];
+  return age < 2400 ? ` data-fresh style="animation-delay:-${age}ms"` : '';
+}
+const skeleton = (n, cls = '') => `<div class="list" aria-hidden="true">${`<div class="sk ${cls}"></div>`.repeat(n)}</div>`;
+const SAID = [['Dit', 'Said'], ['Planifié', 'Scheduled'], ['En route', 'En route'], ['Sur place', 'On site'], ['Fait', 'Done']];
+
 // --- Customer
 function viewCustomer() {
   if (!S.customer) {
     const row = (c) => `<button class="pick" data-act="enter" data-ref="${h(c.ref)}"><span class="grow"><strong>${h(c.name)}</strong><br><span class="faint">${h(c.city)}, ${plural(c.machines, 'machine', 'machines')}</span></span>${c.plan !== undefined ? planTag(c.plan) : ''}</button>`;
-    return `<div class="narrow stack-l">
-      <div><h1>${T('Une panne ? Dites-le, c’est parti.', 'Something broke? Say it, and it is under way.')}</h1>
-      <p class="lede">${T('Écran du client. Choisissez un client de Brévane pour voir le sien. En réel, chacun reçoit un lien privé, sans mot de passe.', 'The customer’s screen. Pick a Brévane customer to see theirs. In real use each one gets a private link, with no password.')}</p></div>
-      <div class="stack"><input type="search" id="q" placeholder="${T('Chercher un client par son nom', 'Search a customer by name')}" value="${h(S.q || '')}">
-      <div class="list">${(S.found.length ? S.found : S.examples).map(row).join('')}</div></div>${S.meta ? foot() : ''}</div>`;
+    const list = S.found.length ? S.found : S.examples;
+    return `<div class="hero"><div class="narrow">
+        <h1>${T('Une panne ? Dites-le, c’est parti.', 'Something broke? Say it, and it is under way.')}</h1>
+        <p class="lede">${T('Sitôt mène une panne du client au bureau, au technicien et à la facture. Sans appel, sans papier.', 'Sitôt takes a breakdown from the customer to the office, to the technician and to the invoice. No phone call, no paper.')}</p>
+        <div class="said">${SAID.map((x, i) => `<div style="--i:${i}"><i></i><span>${T(...x)}</span></div>`).join('')}</div>
+        <p class="motto">${T('Sitôt dit, sitôt fait.', 'Sitôt dit, sitôt fait: no sooner said than done.')}</p>
+      </div></div>
+      <div class="narrow stack-l land">
+      <div class="stack"><div><h2>${T('Essayez comme client', 'Try it as a customer')}</h2>
+        <p class="hint">${T('Choisissez un client de Brévane pour voir son écran. En réel, chacun reçoit un lien privé, sans mot de passe.', 'Pick a Brévane customer to see their screen. In real use each one gets a private link, with no password.')}</p></div>
+      <input type="search" id="q" placeholder="${T('Chercher un client par son nom', 'Search a customer by name')}" value="${h(S.q || '')}">
+      ${list.length ? `<div class="list">${list.map(row).join('')}</div>` : skeleton(6)}</div>${foot()}</div>`;
   }
+  if (!S.mine || S.mine.customer.ref !== S.customer) return `<div class="narrow stack-l"><div class="sk title"></div>${skeleton(4)}</div>`;
   const d = S.mine, f = S.form, c = d.customer;
   const open = d.requests.filter((r) => r.status !== 'paid').sort((a, b) => (b.source === 'app') - (a.source === 'app'));
   const m = d.machines.find((x) => x.id === f.machine);
@@ -190,19 +209,19 @@ function customerCard(r) {
   if (r.status === 'done') body = `<p><strong>${T('Réparation terminée. Est-ce que ça marche ?', 'Repair finished. Does it work?')}</strong></p>${invoiceTable(last, r.plan)}
     <div class="row"><button class="btn grow" data-act="works" data-id="${r.id}" data-yes="1">${T('Oui, ça marche', 'Yes, it works')}</button><button class="btn ghost grow" data-act="works" data-id="${r.id}">${T('Non, toujours en panne', 'No, still broken')}</button></div>`;
   if (r.status === 'invoiced') body = `<p>${T('Merci. Facture à régler avant le ', 'Thank you. Invoice to pay by ')}<strong>${dayName(last.invoice.due)}</strong>.</p>${invoiceTable(last, r.plan)}`;
-  return `<article class="card stack"><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p></div>${track(r)}${body}</article>`;
+  return `<article class="card stack"${fresh(r)}><div><h3>${machine(r.machine)}</h3><p class="soft">${symptom(r)}</p></div>${track(r)}${body}</article>`;
 }
 
 // --- Office
 function viewOffice() {
   const o = S.office;
-  if (!o) return '';
+  if (!o) return `<div class="desk"><div class="stats" aria-hidden="true">${'<div class="sk stat-sk"></div>'.repeat(4)}</div><div class="wide">${skeleton(3)}${skeleton(3, 'tall')}</div></div>`;
   const sel = o.queue.find((r) => r.id === S.pick) || o.queue[0];
   const found = o.stuck.filter((r) => r.found);
   const urgent = o.queue.filter((r) => r.priority === 'P1').length;
   const stat = (n, label, hint, alert) => `<div class="stat ${alert ? 'alert' : ''}"><b class="num">${n}</b><span>${label}</span><small>${hint || '&nbsp;'}</small></div>`;
-  const item = (r) => `<button class="pick ${sel && r.id === sel.id ? 'selected' : ''}" data-act="pick" data-id="${r.id}"><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${prioTag(r.priority)}</button>`;
-  const follow = (r) => `<article class="card stack"><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${r.status === 'paid' ? 'ok' : r.status === 'invoiced' || r.status === 'done' ? 'wait' : ''}">${T(...STATUS[r.status])}</span></div>
+  const item = (r) => `<button class="pick ${sel && r.id === sel.id ? 'selected' : ''}" data-act="pick" data-id="${r.id}"${fresh(r)}><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${prioTag(r.priority)}</button>`;
+  const follow = (r) => `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${r.status === 'paid' ? 'ok' : r.status === 'invoiced' || r.status === 'done' ? 'wait' : ''}">${T(...STATUS[r.status])}</span></div>
     <p class="faint">${machine(r.machine)}${r.tech ? '<br>' + h(r.tech.name) : ''}${r.eta && r.status === 'on_the_way' ? ', ' + T('arrivée vers ', 'arriving at about ') + hour(r.eta) : ''}</p>${track(r)}
     ${r.visits.length ? `<div class="between"><span>${T('Facture', 'Invoice')} <strong class="num">${money(total(r))}</strong> <span class="faint">${T('hors taxes', 'excl. VAT')}</span></span>
       ${r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : ''}</div>` : ''}</article>`;
@@ -244,10 +263,10 @@ function detail(r) {
   </section>`;
 }
 function logLine(l) {
-  const who = { customer: T('Le client', 'The customer'), office: T('Le bureau', 'The office'), technician: T('Le technicien', 'The technician') }[l.who];
+  const who = { customer: T('Le client', 'The customer'), office: T('Le bureau', 'The office'), technician: T('Le technicien', 'The technician'), ai: T('L’IA', 'The AI') }[l.who];
   const what = {
     created: T('a envoyé une demande', 'sent a request'), assigned: T('a envoyé ', 'sent ') + h(l.tech || ''), loaded: T('a chargé ', 'loaded ') + h(l.part || ''),
-    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'),
+    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'),
     closed: T('a clos la visite', 'closed the visit') + (l.total != null ? ` (${money(l.total)})` : ''), confirmed: T('confirme que ça marche', 'confirms it works'),
     still_broken: T('dit que c’est toujours en panne', 'says it is still broken'), approved: T('a validé la facture', 'approved the invoice'), paid: T('a marqué la facture payée', 'marked the invoice paid'),
   }[l.action] || l.action;
@@ -256,7 +275,7 @@ function logLine(l) {
 
 // --- Technician
 function viewTech() {
-  if (!S.techs.length) return '';
+  if (!S.techs.length) return `<div class="phone stack-l"><div class="sk title"></div>${skeleton(4)}</div>`;
   const me = S.techs.find((t) => t.id === S.tech), today = S.meta.now.slice(0, 10);
   const now = S.day.filter((r) => r.day === today);
   const open = S.day.some((r) => r.id === S.open) ? S.open : ((S.day.find((r) => r.status !== 'assigned') || S.day[0] || {}).id);
@@ -269,7 +288,7 @@ function viewTech() {
     ${S.day.length ? days.map((d) => `<section class="stack"><h2>${d === today ? T('Aujourd’hui, ', 'Today, ') : ''}${dayName(d)}</h2>
       ${S.day.filter((r) => r.day === d).map((r) => (r.id === open ? visitCard(r) : visitRow(r))).join('')}</section>`).join('') : `<div class="empty">${T('Aucune visite prévue cette semaine.', 'No visit planned this week.')}</div>`}${foot()}</div>`;
 }
-const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}</span></span>${r.status === 'assigned' ? prioTag(r.priority) : `<span class="tag wait">${T(...STATUS[r.status])}</span>`}</button>`;
+const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"${fresh(r)}><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}</span></span>${r.status === 'assigned' ? prioTag(r.priority) : `<span class="tag wait">${T(...STATUS[r.status])}</span>`}</button>`;
 function visitCard(r) {
   const c = r.customer, addr = `${c.address || ''}, ${c.postcode || ''} ${c.city || ''}`;
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
@@ -285,7 +304,7 @@ function visitCard(r) {
   else if (r.status === 'assigned') act = `<button class="btn big" data-act="leaving" data-id="${r.id}">${T('En route', 'On my way')}</button>`;
   else if (r.status === 'on_the_way') act = `<p class="soft center">${T('Le client attend votre arrivée vers ', 'The customer expects you at about ')}<strong>${hour(r.eta)}</strong></p><button class="btn big" data-act="arrive" data-id="${r.id}">${T('Je suis arrivé', 'I have arrived')}</button>`;
   else if (r.status === 'on_site') act = `<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
-  return `<article class="card stack">
+  return `<article class="card stack"${fresh(r)}>
     <div class="between"><strong class="num">${slot(r.slot)}</strong><span>${prioTag(r.priority)} <span class="tag">${T(...(KIND[r.kind] || KIND.depannage))}</span></span></div>
     <div><h3>${h(c.name)}</h3><a class="faint" href="${map}" target="_blank" rel="noopener">${h(addr)}</a></div>
     <div><p>${machine(r.machine)}</p><p class="soft">${symptom(r)}</p>${said(r)}</div>
@@ -293,17 +312,38 @@ function visitCard(r) {
     ${r.kind !== 'preventive' && !(S.closing && S.closing.id === r.id) ? parts(r, r.status === 'assigned') : ''}
     ${act}</article>`;
 }
+// The AI model fills in the form from one sentence. The technician still checks it and sends it.
+function dictation(r) {
+  const f = S.closing, x = f.read;
+  if (!S.meta.ai) return '';
+  const why = { no_connection: T('Pas de réseau.', 'No connection.'), too_long: T('Texte trop long : deux ou trois phrases suffisent.', 'Too long: two or three sentences are enough.') };
+  const doubt = (d) => ({
+    minutes_missing: T('La durée n’est pas dite : vérifiez les minutes.', 'No duration mentioned: check the minutes.'),
+    minutes_implausible: T(`Durée de ${h(d.value)} min écartée : vérifiez les minutes.`, `${h(d.value)} min ignored: check the minutes.`),
+    missing_part_not_named: T('Choisissez la pièce qui manque.', 'Pick the missing part.'),
+    unknown_part: T(`${h(d.value)} ne va pas avec cette machine.`, `${h(d.value)} does not match this machine.`),
+    several_match: T('Plusieurs références possibles : choisissez la bonne pièce.', 'Several references fit: pick the right part.'),
+    odd_quantity: T(`Quantité à vérifier : ${h(d.value)}.`, `Check the quantity: ${h(d.value)}.`),
+    part_in_text_not_read: T(`${h(d.value)} est dans votre texte mais n’est pas sélectionnée.`, `${h(d.value)} is in your text but not selected.`),
+  }[d.code] || h(d.value));
+  const checks = x && x.ok ? [...x.unsure.map((u) => T(`Quelle pièce exactement : « ${h(u)} » ?`, `Which part exactly: “${h(u)}”?`)), ...x.doubts.map(doubt)] : [];
+  return `<div class="stack"><h3>${T('Racontez la visite', 'Describe the visit')}</h3>
+    <textarea id="said" maxlength="800" placeholder="${T('Ex. : compresseur changé, 1 h 15 sur place, ça marche', 'E.g. compressor replaced, 1 h 15 on site, works again')}">${h(f.text)}</textarea>
+    <button class="btn ghost" data-act="read" data-id="${r.id}" ${f.reading ? 'disabled' : ''}>${f.reading ? T('Lecture en cours…', 'Reading…') : T('Remplir le rapport', 'Fill in the report')}</button>
+    ${x ? `<div role="status">${x.ok ? `<p class="soft">${T('Rempli par l’IA. Vérifiez avant d’envoyer.', 'Filled in by AI. Check it before sending.')}</p>${checks.length ? `<ul class="reasons">${checks.map((c) => `<li>${c}</li>`).join('')}</ul>` : ''}`
+      : `<p class="soft">${why[x.reason] || T('Lecture impossible pour le moment.', 'Cannot read it right now.')} ${T('Remplissez avec les boutons.', 'Use the buttons below.')}</p>`}</div>` : ''}</div>`;
+}
 function closingForm(r) {
   const f = S.closing, missing = f.outcome === 'piece_a_commander';
   const options = [...new Set([...r.parts.map((p) => p.ref), ...r.loaded, ...f.parts])];
   const names = Object.fromEntries(S.meta.catalogue.map((p) => [p.ref, p.name]));
-  return `<div class="stack">${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
+  return `<div class="stack">${dictation(r)}${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
       <button class="chip" aria-pressed="${f.outcome === 'resolu'}" data-act="outcome" data-o="resolu">${T('Réparé', 'Fixed')}</button>
       <button class="chip" aria-pressed="${missing}" data-act="outcome" data-o="piece_a_commander">${T('Il manque une pièce', 'A part is missing')}</button>
       <button class="chip" aria-pressed="${f.outcome === 'non_resolu'}" data-act="outcome" data-o="non_resolu">${T('Cause non trouvée', 'Cause not found')}</button></div>
     ${f.outcome && f.outcome !== 'non_resolu' ? `${step(2, missing ? T('Quelle pièce manque ?', 'Which part is missing?') : T('Quelles pièces avez-vous changées ?', 'Which parts did you replace?'))}
       ${missing ? '' : `<p class="hint">${T('Aucune ? Ne choisissez rien.', 'None? Pick nothing.')}</p>`}
-      <div class="chips">${options.map((ref) => `<button class="chip" aria-pressed="${f.parts.includes(ref)}" data-act="used" data-ref="${ref}">${h(partName(names[ref] || ref))}</button>`).join('')}</div>
+      <div class="chips">${options.map((ref) => `<button class="chip" aria-pressed="${f.parts.includes(ref)}" data-act="used" data-ref="${ref}">${h(partName(names[ref] || ref))}${f.parts.includes(ref) && f.qty[ref] && f.qty[ref] !== 1 ? ` × ${f.qty[ref]}` : ''}</button>`).join('')}</div>
       <select id="other" aria-label="${T('Autre pièce', 'Another part')}"><option value="">${T('Une autre pièce du catalogue', 'Another part from the catalogue')}</option>${S.meta.catalogue.map((p) => `<option value="${p.ref}">${h(partName(p.name))}, ${p.ref}</option>`).join('')}</select>` : ''}
     ${f.outcome ? `${step(f.outcome === 'non_resolu' ? 2 : 3, T('Combien de minutes sur place ?', 'How many minutes on site?'))}
       <div class="stepper"><button data-act="spent" data-by="-15" aria-label="-15">−</button><strong class="num">${f.minutes}</strong><button data-act="spent" data-by="15" aria-label="+15">+</button></div>
@@ -324,25 +364,45 @@ function chrome() {
   const roles = [['customer', T('Client', 'Customer')], ['office', T('Bureau', 'Office')], ['tech', T('Technicien', 'Technician')]];
   document.getElementById('roles').innerHTML = `<span class="as">${T('Voir comme', 'View as')}</span>` + roles.map(([k, v]) => `<button type="button" data-role="${k}" aria-pressed="${S.role === k}">${v}</button>`).join('');
   document.getElementById('lang').innerHTML = [['fr', 'Français'], ['en', 'English']].map(([k, v]) => `<button type="button" data-lang="${k}" aria-pressed="${S.lang === k}">${v}</button>`).join('');
+  const notice = document.getElementById('notice');
+  notice.hidden = !S.offline;
+  notice.textContent = T('Connexion perdue. Nouvel essai en cours.', 'Connection lost. Trying again.');
+}
+let shown = '';
+function progress(on) {
+  const p = document.getElementById('progress');
+  p.className = 'progress';
+  if (on) { void p.offsetWidth; p.className = 'progress on'; } else p.className = 'progress done';
 }
 function render(force) {
   const a = document.activeElement;
   if (!force && a && ['TEXTAREA', 'INPUT', 'SELECT'].includes(a.tagName)) return;
   chrome();
   const html = S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
-  const app = document.getElementById('app');
-  if (app.dataset.html !== html) { app.innerHTML = html; app.dataset.html = html; }
+  if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
+  S.quiet = false;
 }
 async function refresh(force) {
-  if (!S.meta) S.meta = await api('/api/meta');
-  if (S.role === 'office') S.office = await api('/api/office');
-  else if (S.role === 'tech') {
-    if (!S.techs.length) S.techs = await api('/api/technicians');
-    if (!S.tech) S.tech = S.techs[0].id;
-    S.day = await api(`/api/technicians/${S.tech}/day`);
-  } else if (S.customer) S.mine = await api(`/api/customers/${S.customer}`);
-  else if (!S.examples.length) S.examples = await api('/api/customers');
+  try {
+    if (!S.meta) S.meta = await api('/api/meta');
+    if (S.role === 'office') S.office = await api('/api/office');
+    else if (S.role === 'tech') {
+      if (!S.techs.length) S.techs = await api('/api/technicians');
+      if (!S.tech) S.tech = S.techs[0].id;
+      S.day = await api(`/api/technicians/${S.tech}/day`);
+    } else if (S.customer) S.mine = await api(`/api/customers/${S.customer}`);
+    else if (!S.examples.length) S.examples = await api('/api/customers');
+  } catch (e) { /* api() has raised the connection notice; the next tick tries again */ }
   render(force);
+}
+// Change screen: show what we have at once, then bring fresh data.
+function go(role) {
+  S.role = role; S.quiet = true;
+  if (location.hash.slice(1) !== role) location.hash = role;
+  const app = document.getElementById('app');
+  app.classList.remove('in'); void app.offsetWidth; app.classList.add('in');
+  render(true); window.scrollTo(0, 0); progress(true);
+  return refresh(true).finally(() => progress(false));
 }
 const toggle = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 const post = (id, action, body) => api(`/api/requests/${id}/${action}`, body || {});
@@ -366,27 +426,44 @@ const ACTIONS = {
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
   go: async (d) => { await post(d.id, 'travel', { action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
   arrive: (d) => post(d.id, 'travel', { action: 'arrive' }),
-  closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], minutes: 60 }; },
+  closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
+  read: async (d) => {
+    const f = S.closing;
+    if (!f.text.trim()) return;
+    f.reading = true; f.read = null; render(true);
+    const x = await post(d.id, 'report', { text: f.text }).catch(() => ({ ok: false, reason: 'no_connection' }));
+    f.reading = false; f.read = x;
+    if (x.ok) {
+      f.outcome = x.outcome; f.parts = x.parts.map((p) => p.ref); f.qty = Object.fromEntries(x.parts.map((p) => [p.ref, p.qty]));
+      if (x.minutes) f.minutes = x.minutes;
+    }
+  },
   outcome: (d) => { S.closing.outcome = d.o; if (d.o === 'non_resolu') S.closing.parts = []; },
   used: (d) => { S.closing.parts = toggle(S.closing.parts, d.ref); },
   spent: (d) => { S.closing.minutes = Math.max(15, S.closing.minutes + Number(d.by)); },
-  close: async (d) => { const f = S.closing; S.result = await post(d.id, 'close', { outcome: f.outcome, minutes: f.minutes, parts: f.parts.map((ref) => ({ ref, qty: 1 })) }); S.closing = null; window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  close: async (d) => { const f = S.closing; S.result = await post(d.id, 'close', { outcome: f.outcome, minutes: f.minutes, parts: f.parts.map((ref) => ({ ref, qty: f.qty[ref] || 1 })) }); S.closing = null; window.scrollTo({ top: 0, behavior: 'smooth' }); },
   dismiss: () => { S.result = null; },
 };
 
+const NET = new Set(['send', 'works', 'assign', 'paid', 'take', 'go', 'arrive', 'close', 'read']);  // these talk to the server
+const NAV = new Set(['enter', 'leave']);
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-home]')) { e.preventDefault(); S.customer = S.mine = null; return go('customer'); }
   const role = e.target.closest('[data-role]');
-  if (role) { S.role = role.dataset.role; location.hash = S.role; return refresh(true); }
+  if (role) return go(role.dataset.role);
   const lang = e.target.closest('[data-lang]');
   if (lang) { S.lang = lang.dataset.lang; localStorage.setItem('lang', S.lang); return render(true); }
   const el = e.target.closest('[data-act]');
-  if (!el || el.disabled) return;
-  if (Object.hasOwn(scenarios.actions, el.dataset.act)) {
-    await scenarios.actions[el.dataset.act](el.dataset);
+  if (!el || el.disabled || el.classList.contains('busy')) return;
+  const act = el.dataset.act;
+  if (Object.hasOwn(scenarios.actions, act)) {
+    await scenarios.actions[act](el.dataset);
     return render(true);
   }
-  await ACTIONS[el.dataset.act](el.dataset);
-  refresh(true);
+  if (!NET.has(act) && !NAV.has(act)) { ACTIONS[act](el.dataset); return render(true); }
+  if (NAV.has(act)) S.quiet = true;
+  el.classList.add('busy'); progress(true);
+  try { await ACTIONS[act](el.dataset); await refresh(true); } catch (err) { render(true); } finally { el.classList.remove('busy'); progress(false); }
 });
 document.addEventListener('input', async (e) => {
   if (e.target.id === 'text') {
@@ -394,6 +471,7 @@ document.addEventListener('input', async (e) => {
     S.form.text = e.target.value;
     if (had !== !!S.form.text.trim()) { render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
   }
+  if (e.target.id === 'said') S.closing.text = e.target.value;
   if (e.target.id === 'q') {
     S.q = e.target.value;
     S.found = await api('/api/customers?q=' + encodeURIComponent(S.q));
@@ -402,9 +480,10 @@ document.addEventListener('input', async (e) => {
   }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'tech') { S.tech = e.target.value; S.open = S.leaving = S.closing = S.result = null; refresh(true); }
+  if (e.target.id === 'tech') { S.tech = e.target.value; S.open = S.leaving = S.closing = S.result = null; S.quiet = true; refresh(true); }
   if (e.target.id === 'other' && e.target.value) { S.closing.parts = toggle(S.closing.parts, e.target.value); render(true); }
 });
-window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (r && r !== S.role) { S.role = r; refresh(true); } });
+window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (r && r !== S.role) go(r); });
+render(true);
 refresh(true);
 setInterval(refresh, 2500);

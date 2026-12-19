@@ -5,11 +5,13 @@
 import json
 import os
 import re
+from contextlib import nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import core
+import report
 from app.scenarios import snapshot
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -18,7 +20,7 @@ TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
 
 def get(path, query):
     if path == "/api/meta":
-        return core.meta()
+        return dict(core.meta(), ai=report.status()["available"])
     if path == "/api/customers":
         return core.search(query["q"][0]) if "q" in query else core.examples()
     if m := re.fullmatch(r"/api/customers/([^/]+)", path):
@@ -62,6 +64,19 @@ def post(path, body):
     return core.view(req, full=True)
 
 
+def read_report(rid, text):
+    """The technician's sentence read by the AI model. It only proposes: nothing changes until the technician sends the form."""
+    with core.lock:
+        req = core.requests[rid]
+        machine = dict(core.B.machines.get(req["machine"]) or {})
+        likely = [ref for ref, _ in core.likely_parts(req)] + req["loaded"]
+    result = report.read(text, machine, core.B.catalogue, likely)  # waits for the network, so the other screens must not wait for it
+    if result["ok"]:
+        with core.lock:
+            core._note("ai", "read_report", req)
+    return result
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, status, body, kind="application/json; charset=utf-8"):
         self.send_response(status)
@@ -71,9 +86,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _api(self, work):
+    def _api(self, work, lock=True):
         try:
-            with core.lock:
+            with core.lock if lock else nullcontext():
                 result = work()
             self._send(200, json.dumps(result, ensure_ascii=False).encode())
         except KeyError as e:
@@ -97,7 +112,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(size) or b"{}")
-        self._api(lambda: post(urlparse(self.path).path, body))
+        path = urlparse(self.path).path
+        if m := re.fullmatch(r"/api/requests/([^/]+)/report", path):
+            return self._api(lambda: read_report(m[1], body.get("text", "")), lock=False)
+        self._api(lambda: post(path, body))
 
     def log_message(self, *args):
         pass
