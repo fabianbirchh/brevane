@@ -147,7 +147,7 @@ function parts(r, take, brief) {
 function invoiceTable(v, plan) {
   const free = (l) => !(l.amount > 0 || l.list === 0);
   const why = (l) => (l.again ? T('Non refacturé au retour', 'Not billed again on a return') : T(`Inclus dans le contrat ${h(plan)}`, `Included in the ${h(plan)} contract`));
-  const name = (l) => (l.what === 'callout' ? T('Déplacement', 'Call-out') : l.what === 'labour' ? T(`Main-d'œuvre, ${l.hours.toLocaleString('fr-FR')} h`, `Labour, ${l.hours} h`) : `${h(partName(l.name))}${l.qty !== 1 ? ' × ' + l.qty : ''}`)
+  const name = (l) => (l.what === 'callout' ? T('Déplacement', 'Call-out') : l.what === 'labour' ? T(`Main-d'œuvre, ${l.hours.toLocaleString('fr-FR')} h`, `Labour, ${l.hours} h`) : l.what === 'leak_check' ? `${T('Contrôle d’étanchéité', 'Leak check')} <small>${h(l.machine)}</small>` : `${h(partName(l.name))}${l.qty !== 1 ? ' × ' + l.qty : ''}`)
     + (free(l) ? `<br><span class="faint">${why(l)}</span>` : '');
   const price = (l) => (free(l) ? `<s>${money(l.list)}</s>${money(0)}` : money(l.amount));
   return `<table class="invoice">${v.invoice.lines.map((l) => `<tr><td>${name(l)}</td><td>${price(l)}</td></tr>`).join('')}
@@ -390,19 +390,18 @@ function officeParts(o) {
       <div class="segment">${site(null, T('Toutes', 'All'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div></div>
     ${n ? `<div class="card vlist">${tab.rows.map(row).join('')}</div>` : `<div class="empty">${T('Aucune pièce ici.', 'No parts here.')}</div>`}</section>`;
 }
-// What changing the kits costs, and the van-by-van way under the court's €10k limit (kit.switch in app/kit.py).
+// What changing the kits costs, and the first step that fits under the court's €10k limit (kit.switch in app/kit.py).
 function kitSwitch(w) {
-  const steps = w.steps.map((x) => T(`${h(x.name)} : ${x.per_week} camions par semaine (${money0(x.week_cost)}), ${plural(x.weeks, 'semaine', 'semaines')}`,
-    `${h(x.name)}: ${x.per_week} vans a week (${money0(x.week_cost)}), ${plural(x.weeks, 'week', 'weeks')}`)).join(T(' ; ', '; '));
+  const p = w.pilot;
   return `<div class="card stack"><h3>${T('Changer de kit', 'Switching the kit')}</h3>
+    <p><strong>${T(`Commencer par un pilote : ${plural(p.vans, 'camion', 'camions')} à ${h(p.name)}, ${money0(p.cost)}.`, `Start with a pilot: ${plural(p.vans, 'van', 'vans')} in ${h(p.name)}, ${money0(p.cost)}.`)}</strong>
+      ${T(`C’est le site qui évite le plus de retours par euro, et cela reste sous ${money0(w.limit)}. Changer les ${w.vans} camions coûte ${money0(w.buy)} : il faut l’accord du tribunal (procédure de sauvegarde), à demander avec les résultats du pilote.`,
+        `It is the site that avoids most return visits per euro, and it stays under ${money0(w.limit)}. Switching all ${w.vans} vans costs ${money0(w.buy)}: that needs the court’s approval (safeguard procedure), to ask for with the pilot’s results.`)}</p>
     ${table(['', '>' + T('Montant', 'Amount')], [
-      [T(`Achat des pièces ajoutées, ${w.steps.reduce((a, x) => a + x.vans, 0)} camions`, `Buying the added parts, ${w.steps.reduce((a, x) => a + x.vans, 0)} vans`), money0(w.buy)],
+      [T(`Achat des pièces ajoutées, ${w.vans} camions`, `Buying the added parts, ${w.vans} vans`), money0(w.buy)],
       [T('Pièces retirées, rendues au magasin', 'Parts taken out, back to the warehouse'), '− ' + money0(w.back)],
-      [`<strong>${T('Trésorerie nette', 'Net cash')}</strong>`, `<strong>${money0(w.net)}</strong>`]].map(([a, b]) => `<tr><td>${a}</td><td class="r num">${b}</td></tr>`))}
-    <p>${T(`Tout d’un coup, c’est ${money0(w.buy)} à sortir : au-dessus de ${money0(w.limit)}, il faut l’accord du tribunal (procédure de sauvegarde). Sans dépense d’un coup : changer au réassort hebdomadaire, camion par camion, en commençant par le site qui évite le plus de retours par euro. ${steps}. Tout est changé en ${plural(w.weeks, 'semaine', 'semaines')}, aucune semaine au-dessus de ${money0(w.limit)}.`,
-      `All at once it is ${money0(w.buy)} to pay out: above ${money0(w.limit)} the court must approve (safeguard procedure). Without a one-off spend: switch at the weekly refill, van by van, starting with the site that avoids most return visits per euro. ${steps}. Every van has switched after ${plural(w.weeks, 'week', 'weeks')}, no week above ${money0(w.limit)}.`)}</p>
-    <p class="faint">${T(`Par camion : ${w.steps.map((x) => `${h(x.name)} ${money0(x.van_buy)} achetés, ${money0(x.van_net)} net`).join(', ')}. Hypothèse : les pièces retirées servent au magasin à la place d’un achat ; sinon la trésorerie nette est l’achat complet. Seuil : docs/challenge/01-context-and-mission.md, ligne 49.`,
-      `A van: ${w.steps.map((x) => `${h(x.name)} ${money0(x.van_buy)} bought, ${money0(x.van_net)} net`).join(', ')}. Assumption: the parts taken out are used by the warehouse instead of a purchase; if not, the net cash is the full purchase. Limit: docs/challenge/01-context-and-mission.md, line 49.`)}</p></div>`;
+      [`<strong>${T('Net, si le magasin utilise toutes ces pièces', 'Net, if the warehouse uses all those parts')}</strong>`, `<strong>${money0(w.net)}</strong>`]].map(([a, b]) => `<tr><td>${a}</td><td class="r num">${b}</td></tr>`))}
+    <p class="faint">${T('Seuil', 'Limit')}${T(' : ', ': ')}docs/challenge/01-context-and-mission.md, ${T('ligne', 'line')} 49.</p></div>`;
 }
 // Van kit (app/kit.py), shown on the learning page: the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
 function vanKit() {
@@ -467,7 +466,7 @@ function officeMoney(o) {
   // Every list reads the same: the money, who, what comes next, and the one thing to do.
   const row = (sum, under, name, about, next, act, more = '') => `<div class="vrow mrow"><span class="num"><strong>${sum}</strong><br><span class="faint">${under}</span></span><span><strong>${h(name)}</strong><br><span class="faint">${about}</span>${more}</span><span>${next}</span><span class="vstate">${act}</span></div>`;
   const rows = (list) => `<div class="card vlist">${list.join('')}</div>`, letter = (title, text) => `<details><summary>${title}</summary><p class="quote">${h(text).replace(/\n/g, '<br>')}</p></details>`;
-  const follow = (x, kind, id, label) => x.done ? `<span class="tag ok">${{ leak_check_added: T('Ajouté', 'Added'), leak_letter_sent: T('Lettre envoyée', 'Letter sent'), renewal_sent: T('Envoyé', 'Sent') }[x.done]}</span>` : `<button class="btn small" data-act="follow" data-kind="${kind}" data-id="${h(id)}">${label}</button>`;
+  const follow = (kind, id, label) => `<button class="btn small" data-act="follow" data-kind="${kind}" data-id="${h(id)}">${label}</button>`;
   const chased = (x) => T(`${x.late} jours de retard, `, `${x.late} days late, `) + (x.reminders ? plural(x.reminders, T('rappel', 'reminder'), T('rappels', 'reminders')) : T('jamais relancée', 'never chased'));
   const TODO = { sales: T('Appeler et envoyer la proposition', 'Call and send the proposal'), 'contract manager': T('Envoyer la proposition', 'Send the proposal') };
   const lists = {
@@ -486,14 +485,15 @@ function officeMoney(o) {
       hint: T(`Après ${U.limit} jours, une visite n’est plus jamais facturée. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`, `After ${U.limit} days a visit is never billed. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`),
       body: () => rows(U.top.map((x) => row(money(x.amount), T('HT', 'excl. VAT'), x.customer, `${h(x.visit)} · ${city(x.site)}`, `${T('Faite le ', 'Done on ')}${dayName(x.day)}`, `${left(x.days_left)} <span class="faint">${T('restants', 'left')}</span>`))),
       foot: T(`Les ${U.top.length} plus urgentes, au tarif de l’agence. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}). Source : `, `The ${U.top.length} most urgent, at the site’s price list. ${n0(U.late)} have waited over a week (${euros(U.late_total)}). Source: `) + 'interventions_idf.csv, interventions_lyon.csv' },
-    renew: { label: T('Contrats à renouveler', 'Contracts to renew'), n: R.count, title: T(`${n0(R.count)} contrats finissent dans les 90 jours : ${euros(R.total)} par an`, `${n0(R.count)} contracts end within 90 days: ${euros(R.total)} a year`),
-      hint: T('Sans la signature du client, ils s’arrêtent.', 'Without the customer’s signature they stop.'),
-      body: () => rows(R.top.map((x) => row(euros(x.price), T('HT par an', 'excl. VAT a year'), x.customer, `${h(x.contract)} · ${h(x.tier)} · ${TODO[x.who] || h(x.step)}`, `${T('Finit le ', 'Ends ')}${dayName(x.end)} ${left(x.days_left)}`, follow(x, 'renewal', x.contract, T('Marquer envoyé', 'Mark as sent'))))),
+    renew: { label: T('Contrats à renouveler', 'Contracts to renew'), n: R.todo, title: T(`${n0(R.count)} contrats finissent dans les 90 jours : ${euros(R.total)} par an`, `${n0(R.count)} contracts end within 90 days: ${euros(R.total)} a year`),
+      hint: T('Sans la signature du client, ils s’arrêtent.', 'Without the customer’s signature they stop.') + (R.count > R.todo ? ` ${T(`${plural(R.count - R.todo, 'proposition envoyée', 'propositions envoyées')}.`, `${plural(R.count - R.todo, 'proposal', 'proposals')} sent.`)}` : ''),
+      body: () => rows(R.top.map((x) => row(euros(x.price), T('HT par an', 'excl. VAT a year'), x.customer, `${h(x.contract)} · ${h(x.tier)} · ${TODO[x.who] || h(x.step)}`, `${T('Finit le ', 'Ends ')}${dayName(x.end)} ${left(x.days_left)}`, follow('renewal', x.contract, T('Marquer envoyé', 'Mark as sent'))))),
       foot: T(`Les ${R.top.length} plus proches. La proposition part au plus tard un mois avant la fin. ${n0(R.lapsed)} autres ont fini ces 90 derniers jours. Source : `, `The ${R.top.length} closest. The proposal goes out one month before the end at the latest. ${n0(R.lapsed)} others ended in the last 90 days. Source: `) + h(R.source) },
     leaks: { label: T('Contrôles de fuite', 'Leak checks'), n: F.nearby, title: T(`${n0(F.nearby)} contrôles de fuite en retard, sans trajet en plus : ${euros(F.nearby_total)}`, `${n0(F.nearby)} overdue leak checks with no extra trip: ${euros(F.nearby_total)}`),
-      hint: T('Un technicien va déjà chez ces clients cette semaine. Le client doit accepter : la lettre est prête.', 'A technician already goes to these customers this week. The customer has to agree: the letter is ready.'),
+      hint: T('Un technicien va déjà chez ces clients cette semaine. Il demande l’accord du client ; la lettre est prête.', 'A technician already goes to these customers this week, and asks them first. The letter is ready.')
+        + (F.added ? ` ${T(`${plural(F.added, 'contrôle ajouté', 'contrôles ajoutés')} aux visites (${euros(F.added_total)}).`, `${plural(F.added, 'check', 'checks')} added to visits (${euros(F.added_total)}).`)}` : '') + (F.done ? ` ${T(`${plural(F.done, 'fait', 'faits')}.`, `${F.done} done.`)}` : ''),
       body: () => rows(F.top.map((x) => row(money(x.price), T('HT', 'excl. VAT'), x.customer, `${h(x.machine)} · ${city(x.site)} · ${x.last ? T('dernier contrôle ', 'last check ') + new Date(x.last).toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' }) : T('aucun contrôle connu', 'no check on record')}`, x.visit ? `${T('Visite ', 'Visit ')}${dayName(x.visit.day)}, ${x.visit.slot.slice(0, 5)}<br><span class="faint">${h(x.visit.id)}</span>` : `<span class="faint">${T('Aucune visite prévue', 'No visit planned')}</span>`,
-        follow(x, 'fgas', x.machine, x.visit ? T('Ajouter', 'Add to visit') : T('Envoyer', 'Send letter')), letter(T('Lettre au client', 'Letter to the customer'), x.letter)))),
+        follow('fgas', x.machine, x.visit ? T('Ajouter', 'Add to visit') : T('Marquer lettre envoyée', 'Mark letter as sent')), letter(T('Lettre au client', 'Letter to the customer'), x.letter)))),
       foot: T(`${n0(F.count)} machines sans contrat sont en retard en tout (${euros(F.total)} HT au tarif). Obligatoire dès 5 t CO2 équivalent (règlement F-gas). Lettre rédigée par le code, pas par l’IA. Source : `, `${n0(F.count)} machines without a contract are overdue in all (${euros(F.total)} excl. VAT at the price list). Required from 5 t CO2 equivalent (F-gas regulation). Letter written by code, not by AI. Source: `) + h(F.source) },
     offers: { label: T('Contrats à proposer', 'Contracts to offer'), n: O.count, title: T(`${n0(O.count)} clients auraient payé moins avec un contrat`, `${n0(O.count)} customers would have paid less with a contract`),
       hint: T('L’offre s’imprime sur leur prochaine facture.', 'The offer is printed on their next invoice.'),
@@ -602,6 +602,10 @@ function visitParts(r) {
     ${r.need || (!rest.length && !r.reliability) ? '' : `<button class="link" data-act="more" data-id="${r.id}" aria-expanded="${open}">${open ? T('Masquer', 'Hide') : rest.length ? T('Voir les pièces possibles', 'See the possible parts') : T('Peut-on s’y fier ?', 'How reliable is this?')}</button>`}
     ${open ? `${trustLine(r.reliability)}${rest.length ? `<div class="parts">${rest.map((p) => partRow(r, p, waiting)).join('')}</div>` : ''}` : ''}</div>`;
 }
+// Leak checks the office added to this visit (core.follow_up). The technician asks the customer, and says at the end which ones were done.
+const leakCard = (r) => (r.extras.length ? `<div><h3>${T('Aussi sur place : contrôle d’étanchéité', 'Also on site: leak check')}</h3>
+    <p class="hint">${T('En retard et obligatoire. Demandez l’accord du client avant de commencer.', 'Overdue and required by law. Ask the customer before you start.')}</p>
+    ${r.extras.map((x) => `<p>${machine(x)}<br><span class="faint">${h(x.machine)} · ${money(x.price)} ${T('HT', 'excl. VAT')}</span></p>`).join('')}</div>` : '');
 function visitCard(r) {
   const c = r.customer, addr = `${c.address || ''}, ${c.postcode || ''} ${c.city || ''}`;
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
@@ -624,7 +628,7 @@ function visitCard(r) {
     <div><p>${machine(r.machine)}</p><p class="soft">${r.need || r.code || r.text || r.kind === 'preventive' ? symptom(r) : visitKind(r)}</p>${said(r)}</div>
     ${track(r)}
     ${act}
-    ${busy ? '' : liveDispatch.stock(r) + visitParts(r)}</article>`;
+    ${busy ? '' : leakCard(r) + liveDispatch.stock(r) + visitParts(r)}</article>`;
 }
 // Voice: the browser turns speech into text and the report is read as soon as the technician stops talking.
 // Browsers without speech recognition keep the text box, which does the same job.
@@ -696,7 +700,11 @@ function closingForm(r) {
       ${choose.map(ask).join('')}
       <div class="chips">${options.map((ref) => chip(ref, partLabel(ref))).join('')}</div>
       <select id="other" aria-label="${T('Autre pièce', 'Another part')}"><option value="">${T('Une autre pièce du catalogue', 'Another part from the catalogue')}</option>${S.meta.catalogue.map((p) => `<option value="${p.ref}">${h(partName(p.name))}, ${p.ref}</option>`).join('')}</select>` : ''}
-    ${f.outcome ? `${step(f.outcome === 'non_resolu' ? 2 : 3, T('Combien de minutes sur place ?', 'How many minutes on site?'))}
+    ${f.outcome && r.extras.length ? `${step(f.outcome === 'non_resolu' ? 2 : 3, T('Quels contrôles d’étanchéité avez-vous faits ?', 'Which leak checks did you do?'))}
+      <p class="hint">${T('Seuls ceux que vous choisissez sont facturés. Les autres retournent au bureau.', 'Only the ones you pick are billed. The others go back to the office.')}</p>
+      <div class="chips">${r.extras.map((x) => `<button class="chip" aria-pressed="${f.checks.includes(x.machine)}" data-act="checked" data-m="${h(x.machine)}">${machine(x)} <small>${h(x.machine)}</small></button>`).join('')}</div>` : ''}
+    ${f.outcome ? `${step((f.outcome === 'non_resolu' ? 2 : 3) + (r.extras.length ? 1 : 0), T('Combien de minutes sur place ?', 'How many minutes on site?'))}
+      ${f.checks.length ? `<p class="hint">${T('Sans le temps du contrôle d’étanchéité, qui a son propre prix.', 'Without the time of the leak check, which has its own price.')}</p>` : ''}
       <div class="stepper"><button data-act="spent" data-by="-15" aria-label="-15">−</button><strong class="num">${f.minutes}</strong><button data-act="spent" data-by="15" aria-label="+15">+</button></div>
       ${f.outcome === 'resolu' && unclear.length ? `<p class="where wait">${T('Pièce non choisie : le bureau vérifiera la facture avant de l’envoyer.', 'Part not chosen: the office will check the invoice before it goes out.')}</p>` : ''}
       <button class="btn big" data-act="close" data-id="${r.id}" ${missing && !f.parts.length ? 'disabled' : ''}>${T('Envoyer le rapport au bureau', 'Send the report to the office')}</button>` : ''}</div>`;
@@ -823,7 +831,7 @@ const ACTIONS = {
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
   go: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; S.quiet = true; },
   arrive: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'arrive' }); S.quiet = true; },
-  closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
+  closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], checks: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
   dictate: (d) => { if (mic) mic.stop(); else listen(d.id); },
   read: async (d) => {
     const f = S.closing;
@@ -843,7 +851,8 @@ const ACTIONS = {
     if (c) f.qty[d.ref] = c.qty;
   },
   spent: (d) => { S.closing.minutes = Math.max(15, S.closing.minutes + Number(d.by)); },
-  close: async (d) => { const f = S.closing; S.result = await post(d.id, 'close', { outcome: f.outcome, minutes: f.minutes, parts: f.parts.map((ref) => ({ ref, qty: f.qty[ref] || 1 })), text: f.text }); S.closing = null; window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  checked: (d) => { S.closing.checks = toggle(S.closing.checks, d.m); },
+  close: async (d) => { const f = S.closing; S.result = await post(d.id, 'close', { outcome: f.outcome, minutes: f.minutes, parts: f.parts.map((ref) => ({ ref, qty: f.qty[ref] || 1 })), checks: f.checks, text: f.text }); S.closing = null; window.scrollTo({ top: 0, behavior: 'smooth' }); },
   dismiss: () => { S.result = null; },
 };
 

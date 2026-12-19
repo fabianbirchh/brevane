@@ -29,16 +29,6 @@ const liveDispatch = (() => {
       });
     },
   };
-  function tags(p) {
-    const names = {balanced:T('Recommandé','Recommended'), short:T('Détour minimal','Shortest detour'), same:T('Même technicien','Same technician')};
-    const labels = p.strategies.map(k=>names[k]).filter(Boolean);
-    if (p.km != null) labels.push('+'+p.km.toLocaleString(locale(), {maximumFractionDigits:1})+' km');
-    if (p.match) labels.push(T('Spécialité adaptée','Specialty match'));
-    if (p.hold) labels.push((p.pickup ? T('Retrait au dépôt','Depot pickup') : T('En véhicule','In van'))+' · '+p.hold.ref);
-    if (p.move) labels.push(T('Accord requis','Approval required')+' / '+p.move.name+' / '+dayName(p.move.day)+' '+slot(p.move.slot));
-    if (!p.on_time) labels.push(T('Hors délai','Outside target'));
-    return `<div class="chips">${labels.map(text=>`<span class="tag">${h(text)}</span>`).join('')}</div>`;
-  }
   function absence(state) {
     return `<details><summary>${T('Absence d’un technicien','Technician absence')}</summary>
       <div class="chips">
