@@ -52,6 +52,22 @@ function learnChart(all, shown) {
   </svg>`;
 }
 
+const TRUST = { high: ['Fiabilité haute', 'High reliability', 'ok'], medium: ['Fiabilité moyenne', 'Medium reliability', ''], low: ['Fiabilité basse', 'Low reliability', 'wait'] };
+const trustTag = (level) => `<span class="tag ${TRUST[level][2]}">${T(TRUST[level][0], TRUST[level][1])}</span>`;
+// Shown next to the suggested parts. The rate is what happened in past exams at this level, not what the model thinks of itself.
+function trustLine(x) {
+  if (!x || !x.exams) return '';
+  const rate = points(x.right / x.exams), exams = x.exams.toLocaleString(locale()), cases = x.cases.toLocaleString(locale());
+  return `<div class="trust">${trustTag(x.level)}<p class="hint">${T(`Des propositions de ce niveau contenaient la pièce manquante ${rate} fois sur 100 (${exams} visites passées). Pannes semblables avec pièce : ${cases}.`, `Suggestions at this level held the missing part ${rate} times in 100 (${exams} past visits). Similar breakdowns with a part: ${cases}.`)}</p></div>`;
+}
+function learnTrust(d) {
+  const rate = ([right, exams]) => (exams ? `${points(right / exams)} %` : '');
+  return `<section class="stack"><div><h2>${T('Sait-il quand se méfier de lui-même ?', 'Does it know when not to trust itself?')}</h2>
+    <p class="hint">${T('Chaque proposition porte un niveau de fiabilité. Il tient sur les six derniers mois, que le modèle n’avait pas vus.', 'Each suggestion carries a level of reliability. It holds in the last six months, which the model had not seen.')}</p></div>
+    ${table([T('Niveau', 'Level'), '>' + T('Trouvées avant juin 2026', 'Found before June 2026'), '>' + T('Trouvées de juin à novembre', 'Found June to November'), '>' + T('Visites de juin à novembre', 'Visits June to November')],
+      d.trust.map((x) => `<tr><td>${trustTag(x.level)}</td><td class="r">${rate(x.before)}</td><td class="r"><strong>${rate(x.last)}</strong></td><td class="r">${x.last[1].toLocaleString(locale())}</td></tr>`))}</section>`;
+}
+
 const guessList = (refs, part) => (refs.length ? refs.map((r) => `<span class="guess${r === part ? ' hit' : ''}">${r === part ? '✓ ' : ''}${h(partName(nameOf(r)))} <small>${h(r)}</small></span>`).join('') : `<span class="faint">${T('aucune idée', 'no idea yet')}</span>`);
 function learnCase(x) {
   return `<article class="card stack"><div class="between"><h3>${h(kindOf(x.kind))} ${h(x.brand)}</h3><span class="tag ${x.right ? 'ok' : 'now'}">${x.right ? T('Trouvée', 'Found') : T('Ratée', 'Missed')}</span></div>
@@ -96,7 +112,7 @@ function viewLearn() {
       <details><summary>${T('Voir les chiffres', 'See the figures')}</summary>${table([T('Mois', 'Month'), '>' + T('Pannes connues avant', 'Breakdowns known before'), '>' + T('Visites de l’examen', 'Visits in the exam'), '>' + T('Continue', 'Keeps learning'), ...Object.keys(now.stopped).map((k) => '>' + T(`Arrêté à ${k}`, `Stopped at ${k}`))],
         shown.map((m) => `<tr><td class="nw">${h(monthName(m.month))}</td><td class="r">${m.before.toLocaleString(locale())}</td><td class="r">${m.exam}</td><td class="r">${points(share(m.right, m))} %</td>${Object.values(m.stopped).map((v) => `<td class="r">${points(share(v, m))} %</td>`).join('')}</tr>`))}</details>
     </section>
-    ${done ? `<section class="stack"><div><h2>${T('Appris aujourd’hui dans l’application', 'Learned today in the app')}</h2><p class="hint">${T('Ce que chaque visite clôturée vient de changer.', 'What each closed visit has just changed.')}</p></div>
+    ${done ? `${learnTrust(d)}<section class="stack"><div><h2>${T('Appris aujourd’hui dans l’application', 'Learned today in the app')}</h2><p class="hint">${T('Ce que chaque visite clôturée vient de changer.', 'What each closed visit has just changed.')}</p></div>
       ${d.live.length ? `<div class="two">${d.live.slice().reverse().map(learnLive).join('')}</div>` : `<p class="empty">${T('Clôturez un dépannage côté technicien : il apparaît ici.', 'Close a breakdown on the technician screen and it shows up here.')}</p>`}</section>
     <section class="stack"><div><h2>${T('Des pannes réelles de', 'Real breakdowns from')} ${h(monthName(now.month))}</h2><p class="hint">${T('Choisies : deux qu’il a trouvées et une qu’il a ratée.', 'Picked by us: two it found and one it missed.')}</p></div><div class="two">${now.examples.map(learnCase).join('')}</div></section>` : ''}
     <p class="faint foot">${T('Calculé par le serveur à son démarrage, sur les données synthétiques fournies. Le modèle propose, le technicien décide. Deux pannes sur trois ne demandent aucune pièce.', 'Worked out by the server when it starts, on the synthetic data provided. The model suggests, the technician decides. Two breakdowns in three need no part at all.')}</p>

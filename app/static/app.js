@@ -139,7 +139,7 @@ function parts(r, take) {
       <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(spot(r, p))} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
   }).join('');
   const none = r.no_part == null ? '' : `<p class="hint">${T(`Sur les pannes semblables déjà réparées, ${pct(r.no_part)} n'ont demandé aucune pièce.`, `Of similar breakdowns already repaired, ${pct(r.no_part)} needed no part at all.`)}</p>`;
-  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${none}<div class="parts">${rows}</div></div>`;
+  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${trustLine(r.reliability)}${none}<div class="parts">${rows}</div></div>`;
 }
 function invoiceTable(v, plan) {
   const free = (l) => !(l.amount > 0 || l.list === 0);
@@ -150,6 +150,7 @@ function invoiceTable(v, plan) {
   return `<table class="invoice">${v.invoice.lines.map((l) => `<tr><td>${name(l)}</td><td>${price(l)}</td></tr>`).join('')}
     <tr class="total"><td>${T('Total hors taxes', 'Total excluding VAT')}</td><td>${money(v.invoice.total)}</td></tr></table>`;
 }
+const heardAs = (words) => partName((words || '').trim());  // a catalogue name reads in the screen's language; the technician's own words stay as said
 const nameOf = (ref) => (S.meta.catalogue.find((p) => p.ref === ref) || {}).name || ref;
 const partLabel = (ref) => `${h(partName(nameOf(ref)))} <small>${h(ref)}</small>`;
 const total = (r) => r.visits.reduce((a, v) => a + v.invoice.total, 0);
@@ -303,7 +304,7 @@ function viewOffice() {
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
-      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
+      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : o.counts.owed ? `${plural(o.counts.owed, T('nouvelle', 'new'), T('nouvelles', 'new'))}, ${o.late.count.toLocaleString(locale())} ${T('en retard', 'overdue')} (${money0(o.late.total)})` : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
     ${liveDispatch.panel(o.dispatch)}
     ${scenarios.panel()}
@@ -389,7 +390,7 @@ function reviewVisit(r, v, i) {
   const chip = (ref, label) => `<button class="chip" aria-pressed="${used.includes(ref)}" data-act="fixpart" ${at} data-ref="${h(ref)}">${label}</button>`;
   return `<div class="review stack"><p class="where wait">${T('À vérifier avant envoi.', 'To check before sending.')} ${v.invoice.doubts.map((d) => why[d] || h(d)).join(' ')}</p>
     ${v.text ? `<p class="quote">« ${h(v.text)} »</p>` : ''}
-    ${v.missing.map((n) => `<div><p class="hint">${T(`Quelle référence pour « ${h(n.words)} » ?`, `Which reference for “${h(n.words)}”?`)}</p><div class="chips">${n.refs.map((ref) => chip(ref, h(ref))).join('')}</div></div>`).join('')}
+    ${v.missing.map((n) => `<div><p class="hint">${T(`Quelle référence pour « ${h(heardAs(n.words))} » ?`, `Which reference for “${h(heardAs(n.words))}”?`)}</p><div class="chips">${n.refs.map((ref) => chip(ref, h(ref))).join('')}</div></div>`).join('')}
     ${v.outcome === 'resolu' ? `<div class="chips">${used.map((ref) => chip(ref, partLabel(ref))).join('')}</div><select class="fixother" ${at} aria-label="${T('Ajouter une pièce', 'Add a part')}"><option value="">${T('Ajouter une pièce du catalogue', 'Add a part from the catalogue')}</option>${S.meta.catalogue.map((p) => `<option value="${p.ref}">${h(partName(p.name))}, ${p.ref}</option>`).join('')}</select>` : ''}
     <div class="stepper small"><button data-act="fixtime" ${at} data-by="-15" aria-label="-15">−</button><strong class="num">${v.minutes} min</strong><button data-act="fixtime" ${at} data-by="15" aria-label="+15">+</button></div></div>`;
 }
@@ -405,11 +406,12 @@ function officeMoney(o) {
     const v = bill(r), review = v.invoice.status === 'to_review';
     const state = r.status === 'paid' ? ['ok', T('Payée', 'Paid')] : r.status === 'invoiced' ? ['wait', T('À encaisser avant le ', 'To collect by ') + dayName(v.invoice.due)]
       : r.status === 'to_review' ? ['now', T('À valider', 'To approve')] : r.status === 'done' ? ['', T('Le client doit confirmer que ça marche', 'Customer to confirm it works')] : ['', T('Retour à faire', 'Return visit to come')];
+    const action = review ? `<button class="btn small" data-act="approve" data-id="${r.id}">${T('Valider', 'Approve')}</button>` : r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : '';
     return `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${state[0]}">${state[1]}</span></div>
       ${invoiceTable(v, r.plan)}
       ${review ? r.visits.map((x, i) => (x.invoice.status === 'to_review' ? reviewVisit(r, x, i) : '')).join('') : ''}
-      <div class="between"><span class="faint">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</span>
-        ${review ? `<button class="btn small" data-act="approve" data-id="${r.id}">${T('Valider', 'Approve')}</button>` : r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : ''}</div></article>`;
+      <p class="faint source">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</p>
+      ${action ? `<div>${action}</div>` : ''}</article>`;
   };
   const L = o.late;
   const file = (site, label) => o.export[site] ? `<a class="btn ghost small" href="/api/export/${site.toLowerCase()}" download>${label} (${plural(o.export[site], T('facture', 'invoice'), T('factures', 'invoices'))})</a>` : '';
@@ -431,7 +433,7 @@ function officeMoney(o) {
 function earnMoney(e, n0, euros) {
   if (!e) return '';
   const U = e.unbilled, O = e.offers, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
-  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, `${d} days`)}</span>`;
+  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, plural(d, 'day', 'days'))}</span>`;
   return `<section class="stack"><div><h2>${T('Visites faites, pas encore facturées', 'Visits done, not billed yet')}</h2>
       <p class="hint">${T(`${n0(U.count)} visites, ${euros(U.total)} HT, encore facturables : après ${U.limit} jours, une visite n’est jamais facturée. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}), ce n’est plus le délai normal. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`,
         `${n0(U.count)} visits, ${euros(U.total)} excl. VAT, can still be billed: after ${U.limit} days a visit is never billed. ${n0(U.late)} have waited over a week (${euros(U.late_total)}), longer than the normal delay. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`)}</p></div>
@@ -591,9 +593,13 @@ function closingForm(r) {
   const choose = (f.read && f.read.ok && f.read.choose) || [], asked = choose.flatMap((c) => c.refs);
   const options = [...new Set([...r.parts.map((p) => p.ref), ...r.loaded, ...f.parts])].filter((ref) => !asked.includes(ref));
   const chip = (ref, label) => `<button class="chip" aria-pressed="${f.parts.includes(ref)}" data-act="used" data-ref="${ref}">${label}${f.parts.includes(ref) && f.qty[ref] && f.qty[ref] !== 1 ? ` × ${f.qty[ref]}` : ''}</button>`;
+  // Which of the references that fit is the likely one: what is in the van first, then what the parts model expects.
+  const hint = (c, ref) => { const p = r.parts.find((x) => x.ref === ref);
+    const why = [(c.van || []).includes(ref) && T('dans votre camion', 'in your van'), p && T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)].filter(Boolean);
+    return why.length ? `<small>${why.join(', ')}</small>` : ''; };
   const unclear = choose.filter((c) => !c.refs.some((ref) => f.parts.includes(ref)));
-  const ask = (c) => `<div class="ask ${unclear.includes(c) ? '' : 'ok'}"><p><strong>${T(`Quelle référence pour « ${h(c.words)} » ?`, `Which reference for “${h(c.words)}”?`)}</strong></p>
-      ${c.refs.length ? `<p class="hint">${h(partName(nameOf(c.refs[0])).replace(/\s*\d*$/, ''))}. ${T('Vérifiez la référence sur la pièce.', 'Check the reference on the part.')}</p><div class="chips">${c.refs.map((ref) => chip(ref, h(ref))).join('')}</div>` : `<p class="hint">${T('Rien de tel au catalogue pour cette machine. Cherchez-la dans la liste.', 'Nothing like it in the catalogue for this machine. Look for it in the list.')}</p>`}</div>`;
+  const ask = (c) => `<div class="ask ${unclear.includes(c) ? '' : 'ok'}"><p><strong>${T(`Quelle référence pour « ${h(heardAs(c.words))} » ?`, `Which reference for “${h(heardAs(c.words))}”?`)}</strong></p>
+      ${c.refs.length ? `<p class="hint">${h(partName(nameOf(c.refs[0])).replace(/\s*\d*$/, ''))}. ${T('Vérifiez la référence sur la pièce.', 'Check the reference on the part.')}</p><div class="chips">${c.refs.map((ref) => chip(ref, h(ref) + hint(c, ref))).join('')}</div>` : `<p class="hint">${T('Rien de tel au catalogue pour cette machine. Cherchez-la dans la liste.', 'Nothing like it in the catalogue for this machine. Look for it in the list.')}</p>`}</div>`;
   return `<div class="stack">${dictation(r)}${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
       <button class="chip" aria-pressed="${f.outcome === 'resolu'}" data-act="outcome" data-o="resolu">${T('Réparé', 'Fixed')}</button>
       <button class="chip" aria-pressed="${missing}" data-act="outcome" data-o="piece_a_commander">${T('Il manque une pièce', 'A part is missing')}</button>

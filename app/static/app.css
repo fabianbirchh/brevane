@@ -38,7 +38,7 @@ main { padding: 28px 20px 80px; }
 .narrow { max-width: 560px; margin: 0 auto; }
 .phone { max-width: 440px; margin: 0 auto; }
 .wide { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 28px; align-items: start; }
-.stack { display: grid; gap: 14px; } .stack-l { display: grid; gap: 32px; }
+.stack { display: grid; gap: 14px; align-content: start; } .stack-l { display: grid; gap: 32px; }
 .stack > *, .stack-l > *, .two > *, .desk > * { min-width: 0; }
 .lede { color: var(--soft); max-width: 46ch; margin-top: 10px; }
 .hint { color: var(--soft); font-size: 14px; margin-top: 3px; }
@@ -118,6 +118,7 @@ textarea { min-height: 76px; resize: vertical; }
 .reasons.why li::before { content: "+"; display: inline-block; width: 18px; color: var(--ok); font-weight: 600; }
 .reasons.why li.minus::before { content: "−"; color: var(--faint); }
 .foot { margin-top: 8px; }
+.source { overflow-wrap: anywhere; }
 .reasons b { display: inline-block; min-width: 38px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
 .invoice { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .invoice td { padding: 7px 0; border-top: 1px solid var(--line); vertical-align: top; }
@@ -243,3 +244,4 @@ a { color: inherit; }
 details summary { cursor: pointer; font-size: 14px; color: var(--soft); } details[open] summary { margin-bottom: 10px; }
 .to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
 @media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }
+.trust { margin-top: 8px; display: grid; gap: 4px; justify-items: start; }

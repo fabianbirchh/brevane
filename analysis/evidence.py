@@ -205,6 +205,9 @@ bills += [(r["Nature"], day(r["Date"]), day(r["Echéance"]), day(r["Réglée le"
 late = [b for b in bills if b[3] is None and b[4] > 0 and b[2] < TODAY]
 late_visits = [b for b in late if b[0].lower() == "intervention"]
 add("Payment", "Overdue visit invoices", f"{n(len(late_visits))}, €{n(sum(b[4] for b in late_visits))}", f"{pct(len(late_visits) / len(late))} of all overdue invoices and {pct(sum(b[4] for b in late_visits) / sum(b[4] for b in late))} of the money. Both sites, including VAT")
+app_day = TODAY + timedelta(days=1)  # the app's clock (app/core.py): invoices due on the last day of history are overdue by then
+late_app = [b for b in bills if b[0].lower() == "intervention" and b[3] is None and b[4] > 0 and b[2] < app_day]
+add("Payment", f"Overdue visit invoices on {app_day:%-d %B}, the app's date", f"{n(len(late_app))}, €{n(sum(b[4] for b in late_app))}", f"{n(len(late_app) - len(late_visits))} more, due on {TODAY:%-d %B}. This is the figure on the office screen")
 add("Payment", "Overdue visit invoices never chased", pct(mean(not int(number(b[5]) or 0) for b in late_visits)), f"no reminder recorded; the typical invoice is €{n(sorted(b[4] for b in late_visits)[len(late_visits) // 2])}")
 paid = [b for b in bills if b[0].lower() == "intervention" and b[3] and b[1] >= SINCE]
 delay = [(b[3] - b[2]).days for b in paid if b[3] > b[2]]

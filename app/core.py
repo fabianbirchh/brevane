@@ -15,8 +15,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "app"))  # app/learning.py imports its neighbours by name, also when tests load app.core
 
 from analysis import brevane as B  # noqa: E402
+import learning  # noqa: E402
 from app import revenue, rules  # noqa: E402
 from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
 from app.live import Live  # noqa: E402
@@ -93,6 +95,12 @@ live = Live(sys.modules[__name__])
 
 
 # --- Parts
+def part_name(ref):
+    """The catalogue name of a part. Brandless parts share one name across references: theirs gets the number of the reference, as branded names have."""
+    name = B.catalogue.get(ref, {}).get("libelle", ref).strip()
+    return name if name[-1:].isdigit() or ref not in B.catalogue else f"{name} {ref.rsplit('-', 1)[-1]}"
+
+
 def _locations(ref, site, tech, taken):
     """Yield the display group and the physical source of its next unit, nearest first."""
     other = "LYON" if site == "PARIS" else "PARIS"
@@ -169,6 +177,14 @@ def no_part_share(req):
     return round(max(0.0, 1 - sum(p for _, p in parts_model.suggest(req["code"], m["type"], m["marque"], 999))), 3)
 
 
+def reliability(req):
+    """How often suggestions like these were right in the exams of app/learning.py. None when it does not apply."""
+    m = B.machines.get(req["machine"])
+    if req["need"] or not m or req["kind"] != "depannage":
+        return None
+    return learning.reliability(parts_model, req["code"], m["type"], m["marque"])
+
+
 # --- Invoice
 def invoice(site, kind, plan, minutes, used):
     """Lines of one visit under the contract and the price list, each with the price it would have without a contract."""
@@ -183,7 +199,7 @@ def invoice(site, kind, plan, minutes, used):
         lines.append(dict(what="labour", hours=hours, rate=hourly, list=hours * hourly, amount=0 if plan else hours * hourly, again=bool(plan)))
     for ref, qty in used:
         price = (B.number(B.catalogue[ref]["prix_vente_ht"]) if ref in B.catalogue else 0) * qty
-        lines.append(dict(what="part", ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), qty=qty, list=price, amount=0 if plan == "Premium" else price))
+        lines.append(dict(what="part", ref=ref, name=part_name(ref), qty=qty, list=price, amount=0 if plan == "Premium" else price))
     total = round(sum(x["amount"] for x in lines), 2)
     check = B.amount_due(dict(site=site, type=kind, plan=plan, status="terminee", minutes=minutes, parts=used))
     doubts = []
@@ -231,8 +247,8 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
-        parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"], req)) for ref, p in likely_parts(req)])
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), reliability=reliability(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
+        parts=[dict(ref=ref, name=part_name(ref), p=round(p, 3), where=where(ref, req["site"], req["tech"], req)) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
     return out
@@ -364,7 +380,7 @@ def _earn():
             last[v["client"]] = v
     top = []
     for p in prospects[:8]:
-        footer = revenue.invoice_footer(last[p["client"]]) if p["client"] in last else None
+        footer = revenue.invoice_footer(last[p["client"]], on=B.TODAY) if p["client"] in last else None  # same 12 months as the row
         top.append(dict(customer=name(p["client"]), machines=p["machines"], breakdowns=p["breakdowns"], paid=p["paid_ht"], tier=p["best"]["tier"],
                         fee=p["best"]["fee"], total=p["best"]["total"], saving=p["best"]["saving"], footer=footer and footer["text"]))
     offers = dict(count=len(prospects), saving=round(sum(p["best"]["saving"] for p in prospects)), fees=round(sum(p["best"]["fee"] for p in prospects)),
@@ -435,7 +451,7 @@ def assign(req, tech, day, slot, replace=False, expected=None, consent=None):
 
 def load(req, ref):
     if req["status"] != "assigned":
-        raise ValueError("Visit is no longer assigned")
+        raise ValueError("parts can only be loaded for an assigned visit")
     if ref in B.catalogue and ref not in req["loaded"]:
         req["loaded"].append(ref)
         if ref == req["need"]:
@@ -498,6 +514,10 @@ def _learn(req, kind, part):
 
 def heard(req, result):
     """Keep which parts the technician's words name, so that close() can tell when one of them is not billed."""
+    van = dispatcher.van.get(req["tech"], {})
+    for c in result["choose"]:  # the references the technician carries come first: one of them is most likely the part fitted
+        c["van"] = [ref for ref in c["refs"] if van.get(ref, 0) > 0 or ref in req["loaded"]]
+        c["refs"].sort(key=lambda ref: ref not in c["van"])
     req["named"] = [dict(words=p["name"], refs=[r for r in B.catalogue if r.split("-")[0] == p["ref"].split("-")[0]], pick=p["ref"]) for p in result["parts"]]
     req["named"] += [dict(c, pick=None) for c in result["choose"]]
 
@@ -527,6 +547,18 @@ def _checked_parts(used):
     return parts
 
 
+def _finalize_visit(req, visit):
+    """Apply stock and learning once the part list is final."""
+    refs = [part["ref"] for part in visit["used"]]
+    reserved = visit.pop("reserved", None)
+    if reserved and reserved[0] not in refs:
+        _restock(reserved, 1)
+    if visit["outcome"] == "non_resolu" or visit["missing"]:
+        return
+    if all(ref in B.catalogue for ref in refs):
+        visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
+
+
 def close(req, outcome, used, minutes, text=""):
     """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
     if req["status"] != "on_site":
@@ -541,15 +573,18 @@ def close(req, outcome, used, minutes, text=""):
     visit = dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
                  used=parts, text=text.strip(), named=req.pop("named", []), learned=None)
     bill = visit["invoice"] = _bill_visit(req, visit)
-    if outcome != "non_resolu" and not visit["missing"]:  # an unknown cause or an unclear part would teach "no part needed"
-        visit["learned"] = _learn(req, req["kind"], first)
+    if req["reserved"]:
+        if fixed:
+            visit["reserved"] = req["reserved"]
+        else:
+            _restock(req["reserved"], 1)
+        req["reserved"] = None
+    if bill["status"] == "ready":
+        _finalize_visit(req, visit)
     req["visits"].append(visit)
     live.finish(req, [(p["ref"], p["qty"]) for p in parts], fixed)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
-    if req["reserved"] and not fixed:
-        _restock(req["reserved"], 1)  # not used: back where it was
-    req["reserved"] = None
     if fixed:
         req.update(status="done", waiting=False)
     else:  # comes back to the office as a return visit; if a part is missing we already know which
@@ -586,11 +621,12 @@ def correct(req, index, minutes, used):
 
 
 def approve(req):
+    if not in_review(req):
+        return  # retry after the office already approved the invoice
     for v in req["visits"]:
         if v["invoice"]["status"] == "to_review":
             v["invoice"]["status"] = "ready"
-            if v["learned"] is None and v["outcome"] == "resolu":
-                v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None)
+            _finalize_visit(req, v)
     if req["status"] == "to_review":
         req["status"] = "invoiced"
     _note("office", "approved", req, total=round(sum(v["invoice"]["total"] for v in req["visits"]), 2))
@@ -606,4 +642,4 @@ def paid(req):
 def meta():
     return dict(now=NOW.isoformat(), days=[d.isoformat() for d in DAYS], slots=SLOTS, usual_trip=USUAL_TRIP_MIN, trained_on=TRAINED_ON,
                 scheduled=sum(r["source"] != "app" for r in requests.values()),
-                catalogue=[dict(ref=ref, name=r["libelle"]) for ref, r in B.catalogue.items()])
+                catalogue=[dict(ref=ref, name=part_name(ref)) for ref in B.catalogue])
