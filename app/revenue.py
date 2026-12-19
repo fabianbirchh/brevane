@@ -138,8 +138,9 @@ def fgas_due(today, visited_within=365):
         site = "PARIS" if m["agence"] == "Gennevilliers" else "LYON"
         price = B.RATES[site][2]
         when = f"depuis le {last + timedelta(days=every):%d/%m/%Y}" if last else "aucun contrôle enregistré"
-        letter = (f"Votre équipement {m['type']} {m['marque']} ({m['equipement_id']}, {m['fluide']}, {kg} kg, "
-                  f"{tonnes:.1f} t CO2 éq.) doit être contrôlé tous les {12 if every == 365 else 6} mois "
+        fr = lambda x: str(x).replace(".", ",")
+        letter = (f"Votre équipement {m['type']} {m['marque']} ({m['equipement_id']}, {m['fluide']}, {fr(kg)} kg, "
+                  f"{fr(round(tonnes, 1))} t CO2 éq.) doit être contrôlé tous les {12 if every == 365 else 6} mois "
                   f"(règlement F-gas). Contrôle en retard : {when}. L'obligation incombe à l'exploitant et le registre "
                   f"peut être demandé lors d'un contrôle DREAL. Nous pouvons le réaliser lors de notre prochain passage "
                   f"près de chez vous : {price} € HT, ou inclus dans tout contrat d'entretien.")
