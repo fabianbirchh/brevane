@@ -21,6 +21,7 @@ Run it: `python3 app/server.py`, then open port 8000 on your machine in a browse
 
 - [The plan](docs/plan.md)
 - [Evidence that it can work](docs/evidence.md)
+- [The parts model: what it is, how good it is and where it fails](docs/model.md)
 - [What we know about Brévane](docs/understanding-brevane.md)
 - [Every figure and how it is calculated](docs/figures.md)
 - [Submission checklist](docs/submission.md)
@@ -86,6 +87,23 @@ flowchart TD
 
 Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons.
 
+### Our own model: which part will be missing
+
+We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes). The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
+
+The exam: 1,898 visits of June to November 2026 that stopped for lack of a part. The model had not seen them.
+
+| Way of choosing three parts | Missing part found |
+|---|---|
+| The brand's three most used parts | 38.1% |
+| The three most used on that machine type and brand | 50.8% |
+| A neural network we trained on the same data | 70.1% |
+| **Our model** | **71.4%** (95% interval 69.3 to 73.4%) |
+
+The neural network is level with ours, so we kept the simpler one. We also asked Claude Haiku 5.5 on 240 of these visits: with the catalogue alone it found 30.4%, against 68.3% for ours. Given Brévane's past breakdowns it came close, 64.6% against 69.5% on the 164 visits it answered before our spending limit. The company's own history is what makes the difference.
+
+Two checks that it really learns: taught with the parts shuffled, it drops to 27.6%; and when it gives a part 20% or more (24.6% on average), that part is needed 23.1% of the time. [The full model card](docs/model.md) has every test, the results by machine and what the model does not do.
+
 ### The learning loop
 
 Each visit the technician confirms goes into the parts model at once, and the next similar breakdown gets updated odds. The office can open **What the visits have taught the app** ([live](https://sitot.onrender.com/#learn)) to see Brévane's 24 months replayed: each month the model first answers breakdowns it has not seen, and only then learns from them.
@@ -117,6 +135,8 @@ Python 3.9 or later, no packages to install:
 python3 analysis/figures.py    # the case
 python3 analysis/evidence.py   # tests behind the plan, takes about a minute
 python3 app/learning.py         # the learning loop, month by month
+python3 analysis/model_card.py   # every test of the parts model, writes docs/model.md
+python3 analysis/compare_models.py   # against a neural network and an LLM, needs Node
 python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
 ```
 
