@@ -13,9 +13,9 @@ Kaoly Hackathon, Paris, 19 December 2026.
 
 We have read the case and measured the data. The product is not chosen yet.
 
-- [What we know about Brévane](docs/entender-brevane.md) (Spanish)
-- [Every figure and how it is calculated](docs/cifras.md) (Spanish)
-- [Submission checklist](docs/entrega.md) (Spanish)
+- [What we know about Brévane](docs/understanding-brevane.md)
+- [Every figure and how it is calculated](docs/figures.md)
+- [Submission checklist](docs/submission.md)
 
 ## What we found in the data
 
@@ -23,7 +23,7 @@ Last 12 months, to 30 November 2026.
 
 | Staff say | The exports show |
 |---|---|
-| "We invoice everything we do" | About €131k of billable visits never invoiced |
+| "I'm sure we bill everything we do" | About €131k of billable visits never invoiced |
 | 80–90% of breakdowns fixed on the first visit | 68% |
 | Lyon has half the return visits of Paris | 37% in Lyon, 36% in Paris |
 | Customers pay in about 50 days | 72 days |
@@ -48,9 +48,9 @@ Claude reads and writes. Code calculates every number. This chart covers the wor
 Python 3.9 or later, no packages to install:
 
 ```bash
-python3 analysis/cifras.py
+python3 analysis/figures.py
 ```
 
 ## Credits
 
-The data and the `docs/reto/` guides come from [abhinxx/kaoly-hackathon-2026](https://github.com/abhinxx/kaoly-hackathon-2026), as does `scripts/check_submission.py`. All companies and people in the data are fictional.
+The data and the `docs/challenge/` guides come from [abhinxx/kaoly-hackathon-2026](https://github.com/abhinxx/kaoly-hackathon-2026), as does `scripts/check_submission.py`. All companies and people in the data are fictional.

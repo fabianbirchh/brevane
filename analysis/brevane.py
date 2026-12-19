@@ -1,7 +1,7 @@
-"""Carga los datos de París y Lyon en un solo formato y calcula lo que debería cobrarse en cada visita.
+"""Loads the Paris and Lyon exports into one format and works out what each visit should have been billed.
 
-Solo usa la biblioteca estándar. Las reglas de precio salen de data/documents/conditions_contrats_2026.md
-y data/documents/grille_tarifaire_2026.md.
+Standard library only. The price rules come from data/documents/conditions_contrats_2026.md
+and data/documents/grille_tarifaire_2026.md. Values coming from the exports stay in French.
 """
 import collections
 import csv
@@ -12,28 +12,28 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "data"
-HOY = date(2026, 11, 30)                 # último día de histórico
-DESDE = date(2025, 12, 1)                # últimos 12 meses
-SEIS_SEMANAS = HOY - timedelta(days=42)  # lo anterior a esta fecha ya no se factura nunca
-REF = re.compile(r"[A-Z]{4,5}-[A-Z]{3}-\d{3}")
-TARIFA = {"IDF": (79, 92, 145), "LYON": (69, 86, 135)}  # desplazamiento, hora, control de fugas
-TIPO = {"DEP": "depannage", "RETOUR": "revisite", "CTRL FLUIDE": "controle_etancheite",
-        "PREV": "preventive", "INSTAL": "installation", "VISITE": "visite_devis"}
-ESTADO = {"TERMINEE": "terminee", "CLIENT ABSENT": "client_absent", "ANNULEE": "annulee"}
+TODAY = date(2026, 11, 30)                 # last day of history
+SINCE = date(2025, 12, 1)                  # last 12 months
+BILLING_LIMIT = TODAY - timedelta(days=42)  # visits older than six weeks are never billed
+PART_REF = re.compile(r"[A-Z]{4,5}-[A-Z]{3}-\d{3}")
+RATES = {"PARIS": (79, 92, 145), "LYON": (69, 86, 135)}  # call-out, hourly labour, leak check
+LYON_TYPES = {"DEP": "depannage", "RETOUR": "revisite", "CTRL FLUIDE": "controle_etancheite",
+              "PREV": "preventive", "INSTAL": "installation", "VISITE": "visite_devis"}
+LYON_STATUS = {"TERMINEE": "terminee", "CLIENT ABSENT": "client_absent", "ANNULEE": "annulee"}
 
 
-def tabla(ruta):
-    """Lyon usa punto y coma y BOM; París, coma."""
-    with open(DATA / ruta, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f, delimiter=";" if "_lyon" in ruta else ","))
+def table(path):
+    """Lyon files use semicolons and a BOM; Paris files use commas."""
+    with open(DATA / path, encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f, delimiter=";" if "_lyon" in path else ","))
 
 
-def mensajes(ruta):
-    with open(DATA / ruta, encoding="utf-8") as f:
-        return [json.loads(linea) for linea in f if linea.strip()]
+def messages(path):
+    with open(DATA / path, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
 
 
-def numero(v):
+def number(v):
     v = re.sub(r"\s", "", str(v or "")).replace(",", ".")
     try:
         return float(v)
@@ -41,115 +41,115 @@ def numero(v):
         return None
 
 
-def fecha(v):
+def day(v):
     v = re.split(r"[ T]", (v or "").strip())[0]
-    for formato in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"):
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y"):
         try:
-            return datetime.strptime(v, formato).date()
+            return datetime.strptime(v, fmt).date()
         except ValueError:
             pass
     return None
 
 
-def minutos(v):
+def minutes(v):
     v = (v or "").strip().lower()
     m = re.match(r"^(\d+)\s*h\s*(\d{0,2})$", v)
     if m:
         return int(m[1]) * 60 + int(m[2] or 0)
-    n = numero(v)
+    n = number(v)
     return int(n) if n is not None else None
 
 
-catalogo = {r["ref"]: r for r in tabla("stock/catalogue_pieces.csv")}
-contratos = tabla("contrats/contrats_maintenance.csv")
-equipos = {r["equipement_id"]: r for r in tabla("parc/parc_equipements.csv")}
-facturas_idf = tabla("finance/factures_idf_sage.csv")
-facturas_lyon = tabla("finance/factures_lyon_ebp.csv")
+catalogue = {r["ref"]: r for r in table("stock/catalogue_pieces.csv")}
+contracts = table("contrats/contrats_maintenance.csv")
+machines = {r["equipement_id"]: r for r in table("parc/parc_equipements.csv")}
+paris_invoices = table("finance/factures_idf_sage.csv")
+lyon_invoices = table("finance/factures_lyon_ebp.csv")
 
-_contrato = {k["contrat_id"]: k for k in contratos}
-_por_cliente = collections.defaultdict(list)
-for _k in contratos:
-    _por_cliente[_k["client_ref"]].append(_k["contrat_id"])
-_piezas = collections.defaultdict(list)
-for _p in tabla("interventions/pieces_utilisees.csv"):
-    _piezas[_p["intervention_id"]].append((_p["ref_piece"], numero(_p["quantite"]) or 1))
+_contract = {k["contrat_id"]: k for k in contracts}
+_by_client = collections.defaultdict(list)
+for _k in contracts:
+    _by_client[_k["client_ref"]].append(_k["contrat_id"])
+_parts = collections.defaultdict(list)
+for _p in table("interventions/pieces_utilisees.csv"):
+    _parts[_p["intervention_id"]].append((_p["ref_piece"], number(_p["quantite"]) or 1))
 
 
-def formula_activa(contrato_id, dia):
-    k = _contrato.get(contrato_id)
-    if not k or fecha(k["date_debut"]) > dia:
+def active_plan(contract_id, on):
+    k = _contract.get(contract_id)
+    if not k or day(k["date_debut"]) > on:
         return ""
-    fin = fecha(k["date_fin"])
-    return k["formule"] if fin is None or dia <= fin else ""
+    end = day(k["date_fin"])
+    return k["formule"] if end is None or on <= end else ""
 
 
-def cobertura(cliente, equipo, dia):
-    """Contrato del equipo. Si Lyon lo describe con texto, vale cualquier contrato activo del cliente."""
-    if equipo in equipos:
-        return formula_activa(equipos[equipo]["contrat_id"], dia)
-    return next((f for c in _por_cliente[cliente] if (f := formula_activa(c, dia))), "")
+def coverage(client, machine, on):
+    """The machine's contract. When Lyon describes it in free text, any active contract of the client counts."""
+    if machine in machines:
+        return active_plan(machines[machine]["contrat_id"], on)
+    return next((p for c in _by_client[client] if (p := active_plan(c, on))), "")
 
 
-def a_cobrar(v):
-    """Importe sin IVA que tocaría facturar por una visita, según contrato y tarifa."""
-    viaje, hora, control = TARIFA[v["sede"]]
-    tipo, formula = v["tipo"], v["formula"]
-    if v["estado"] == "annulee":
+def amount_due(v):
+    """What a visit should be billed, excluding VAT, under its contract and the price list."""
+    callout, hourly, leak_check = RATES[v["site"]]
+    kind, plan = v["type"], v["plan"]
+    if v["status"] == "annulee":
         return 0
-    if v["estado"] == "client_absent":
-        return viaje if tipo == "depannage" and not formula else 0
-    if tipo == "controle_etancheite":
-        return 0 if formula else control
-    if tipo not in ("depannage", "revisite"):
+    if v["status"] == "client_absent":
+        return callout if kind == "depannage" and not plan else 0
+    if kind == "controle_etancheite":
+        return 0 if plan else leak_check
+    if kind not in ("depannage", "revisite"):
         return 0
-    trabajo = max(1, math.ceil((v["min"] or 0) / 30) / 2) * hora  # media hora empezada, mínimo una hora
+    labour = max(1, math.ceil((v["minutes"] or 0) / 30) / 2) * hourly  # per started half hour, one hour minimum
     total = 0
-    if tipo == "depannage":
-        total += 0 if formula else viaje
-        total += trabajo if formula in ("", "Essentiel") else 0
-    elif not formula:
-        total += trabajo
-    if formula != "Premium":
-        total += sum(numero(catalogo[p]["prix_vente_ht"]) * q for p, q in v["piezas"] if p in catalogo)
+    if kind == "depannage":
+        total += 0 if plan else callout
+        total += labour if plan in ("", "Essentiel") else 0
+    elif not plan:
+        total += labour
+    if plan != "Premium":
+        total += sum(number(catalogue[p]["prix_vente_ht"]) * q for p, q in v["parts"] if p in catalogue)
     return round(total, 2)
 
 
-def cargar_visitas():
-    visitas = []
-    for r in tabla("interventions/interventions_idf.csv"):
-        visitas.append(dict(
-            id=r["intervention_id"], sede="IDF", cliente=r["client_ref"], equipo=r["equipement_id"], tipo=r["type"],
-            prioridad=r["priorite"], pedida=r["date_demande"], inicio=r["debut_intervention"],
-            dia=fecha(r["debut_intervention"]) or fecha(r["date_demande"]), min=minutos(r["duree_sur_site_min"]),
-            viaje=minutos(r["trajet_min"]), estado=r["statut"], resultado=r["resultat"], texto=r["compte_rendu"], copiado=None))
-    for r in tabla("interventions/interventions_lyon.csv"):
-        visitas.append(dict(
-            id=r["N° bon"], sede="LYON", cliente=r["Code client"], equipo=r["Matériel"], tipo=TIPO[r["Type"]],
-            prioridad=r["Prio"], pedida=r["Date demande"], inicio="",
-            dia=fecha(r["Date interv"]) or fecha(r["Date demande"]), min=minutos(r["Durée"]), viaje=None,
-            estado=ESTADO[r["Etat"]], resultado=r["Résultat"].replace(" ", "_"), texto=r["Observations"], copiado=fecha(r["Saisi le"])))
-    factura = {r["intervention_id"]: (numero(r["montant_ht"]), fecha(r["date_facture"])) for r in facturas_idf if r["intervention_id"]}
-    factura |= {r["Réf. bon"]: (numero(r["Total HT"]), fecha(r["Date"])) for r in facturas_lyon if r["Réf. bon"]}
-    for v in visitas:
-        v["formula"] = cobertura(v["cliente"], v["equipo"], v["dia"])
-        v["piezas"] = _piezas.get(v["id"], [])
-        v["tocaba"] = a_cobrar(v)
-        v["facturado"], v["dia_factura"] = factura.get(v["id"], (None, None))
-        v["factura_deducida"] = False
-    _deducir_facturas_lyon(visitas)
-    return visitas
+def load_visits():
+    visits = []
+    for r in table("interventions/interventions_idf.csv"):
+        visits.append(dict(
+            id=r["intervention_id"], site="PARIS", client=r["client_ref"], machine=r["equipement_id"], type=r["type"],
+            priority=r["priorite"], requested=r["date_demande"], started=r["debut_intervention"],
+            day=day(r["debut_intervention"]) or day(r["date_demande"]), minutes=minutes(r["duree_sur_site_min"]),
+            travel=minutes(r["trajet_min"]), status=r["statut"], outcome=r["resultat"], report=r["compte_rendu"], typed_on=None))
+    for r in table("interventions/interventions_lyon.csv"):
+        visits.append(dict(
+            id=r["N° bon"], site="LYON", client=r["Code client"], machine=r["Matériel"], type=LYON_TYPES[r["Type"]],
+            priority=r["Prio"], requested=r["Date demande"], started="",
+            day=day(r["Date interv"]) or day(r["Date demande"]), minutes=minutes(r["Durée"]), travel=None,
+            status=LYON_STATUS[r["Etat"]], outcome=r["Résultat"].replace(" ", "_"), report=r["Observations"], typed_on=day(r["Saisi le"])))
+    invoice = {r["intervention_id"]: (number(r["montant_ht"]), day(r["date_facture"])) for r in paris_invoices if r["intervention_id"]}
+    invoice |= {r["Réf. bon"]: (number(r["Total HT"]), day(r["Date"])) for r in lyon_invoices if r["Réf. bon"]}
+    for v in visits:
+        v["plan"] = coverage(v["client"], v["machine"], v["day"])
+        v["parts"] = _parts.get(v["id"], [])
+        v["due"] = amount_due(v)
+        v["billed"], v["billed_on"] = invoice.get(v["id"], (None, None))
+        v["inferred"] = False
+    _infer_lyon_invoices(visits)
+    return visits
 
 
-def _deducir_facturas_lyon(visitas):
-    """Una de cada cinco facturas de Lyon no dice a qué parte corresponde: se asigna por cliente, fecha e importe."""
-    libres = collections.defaultdict(list)
-    for v in visitas:
-        if v["sede"] == "LYON" and v["facturado"] is None and v["estado"] != "annulee" and v["tipo"] in ("depannage", "revisite", "controle_etancheite"):
-            libres[v["cliente"]].append(v)
-    sin_ref = [r for r in facturas_lyon if r["Nature"] == "INTERVENTION" and not r["Réf. bon"]]
-    for r in sorted(sin_ref, key=lambda r: fecha(r["Date"])):
-        dia, importe = fecha(r["Date"]), numero(r["Total HT"])
-        opciones = [v for v in libres[r["Code client"]] if v["facturado"] is None and 0 <= (dia - v["dia"]).days <= 75]
-        if opciones:
-            v = min(opciones, key=lambda v: (abs(v["tocaba"] - importe), (dia - v["dia"]).days))
-            v["facturado"], v["dia_factura"], v["factura_deducida"] = importe, dia, True
+def _infer_lyon_invoices(visits):
+    """One Lyon visit invoice in five has no job sheet number: match it on client, date and amount."""
+    unbilled = collections.defaultdict(list)
+    for v in visits:
+        if v["site"] == "LYON" and v["billed"] is None and v["status"] != "annulee" and v["type"] in ("depannage", "revisite", "controle_etancheite"):
+            unbilled[v["client"]].append(v)
+    no_ref = [r for r in lyon_invoices if r["Nature"] == "INTERVENTION" and not r["Réf. bon"]]
+    for r in sorted(no_ref, key=lambda r: day(r["Date"])):
+        on, amount = day(r["Date"]), number(r["Total HT"])
+        options = [v for v in unbilled[r["Code client"]] if v["billed"] is None and 0 <= (on - v["day"]).days <= 75]
+        if options:
+            v = min(options, key=lambda v: (abs(v["due"] - amount), (on - v["day"]).days))
+            v["billed"], v["billed_on"], v["inferred"] = amount, on, True
