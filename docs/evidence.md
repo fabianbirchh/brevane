@@ -73,6 +73,7 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 | Figure | Value | How it is measured |
 |---|---|---|
 | Overdue visit invoices | 2,052, €562,186 | 88.9% of all overdue invoices and 29.4% of the money. Both sites, including VAT |
+| Overdue visit invoices on 1 December, the app's date | 2,081, €570,052 | 29 more, due on 30 November. This is the figure on the office screen |
 | Overdue visit invoices never chased | 41.9% | no reminder recorded; the typical invoice is €238 |
 | Visit invoices paid after the due date | 61.3% | 29 days late on average; invoiced in the last 12 months and already paid |
 | Visit invoices still unpaid after six months or more | 2.9% | invoiced from June 2025 to May 2026: most customers pay, but late |

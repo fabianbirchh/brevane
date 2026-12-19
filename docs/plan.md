@@ -15,7 +15,7 @@ One breakdown crosses three people, and information is lost at each step.
 | Customer → office | They phone, or phone again to ask when the technician is coming | 15% of calls missed, 33% on Mondays from 8 to 10 am |
 | Office → technician | Assigned by eye, with no hint of which part will be needed | 4,031 breakdowns a year stopped by a missing part |
 | Technician → office | Paper in Lyon, free text in Paris | €131k of visits never billed, €72k of Lyon parts not charged |
-| Invoice → payment | One person chases both sites, one invoice at a time | 2,052 overdue visit invoices, €562k; 42% never chased |
+| Invoice → payment | One person chases both sites, one invoice at a time | 2,081 overdue visit invoices on 1 December, €570k; 42% never chased |
 
 We solve this one journey from start to end. We do not touch quotes, contract renewals or the debt from installations.
 
@@ -138,7 +138,7 @@ Only on text, and a person always confirms the result.
 | Moment | AI model | Without a key |
 |---|---|---|
 | The technician finishes | **Needed.** Turns the sentence into parts, minutes and outcome | The technician picks them with buttons |
-| The customer writes instead of picking | Optional, only when our own classifier is unsure | Our classifier decides and the office can change it |
+| The customer writes instead of picking | Optional, only when our own classifier is unsure. **Not built yet**: today our classifier always decides | Our classifier decides and the office can change it |
 
 **Written or spoken, one text box.** The technician taps "Dictate" and speaks, or types. The browser turns speech into French text at no cost, and the report is filled in when they stop talking. Chrome and Safari can do it; elsewhere the button is hidden and the text box does the same job. The browser may send the audio to its maker's speech service (Google, Apple). Our model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
 
@@ -226,7 +226,7 @@ Brévane needs about €1M a year. This does not deliver all of it, and the line
 | Return visits avoided | Up to 1,475 a year, about 2,300 hours | Time | 37% of stalled breakdowns, 1.5 hours each. Worth about €200k only if those hours are sold at the labour rate |
 | Lyon invoices charged by mistake to contract customers | 320 invoices, €48k a year | Disputes avoided | The contract is applied before the invoice goes out |
 | Calls asking when the technician is coming | 1 h 30 a day for the Paris scheduler | Time | The customer's page answers |
-| Overdue visit invoices | €562k | Cash, once | Chased from day one |
+| Overdue visit invoices | €570k on 1 December | Cash, once | Chased from day one |
 | Kilometres | 30% fewer, estimated | Time and fuel | Straight-line estimate on one week |
 
 **Price and contract for the CEO:** still to write. It needs no hiring and no investment above €10k.
@@ -286,22 +286,26 @@ flowchart LR
 | `app/symptoms.py` | Customer text to fault code | Done and measured |
 | `app/dispatch.py` | Sorts requests by urgency and proposes who goes | Done (Pau) and tested on the December schedule |
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
-| `app/core.py` | The state of the demo: requests, statuses, a first version of where the part is and of the invoice | First version (Fabian) |
-| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau): takes over `where()` and `invoice()` from `core.py`; prices come from `analysis/brevane.py` |
+| `app/core.py` | The state of the demo: requests, statuses, where the part is and the invoice | Working end to end (Fabian); tests in `tests/test_workflow.py` |
+| `app/rules.py` | Contract, invoice line by line, doubts, where the part is, payment steps, contract offers and renewals | Done (Pau), checked by `analysis/rules_check.py`. The app uses its payment steps; where the part is and the invoice on screen still come from `core.py` |
+| `app/revenue.py` | Visits not billed yet, contract offer on the invoice, leak-check letters, how each customer pays and the collection queue | Done (Pau), checked by `analysis/revenue_check.py`. The office screen uses the collection queue; the rest is not on a screen yet |
 | `app/export.py` | Invoices as a file with Sage's columns for Paris and EBP's for Lyon | Done; importing it into Sage or EBP is not tested |
 | `app/report.py` | Technician's sentence to parts, minutes and outcome | Done and tested with the real model |
-| `app/server.py` | API and pages | First version (Fabian) |
-| `app/static/` | One page with the three screens: `index.html`, `app.js`, `app.css`. French, with an English switch | First version (Fabian) |
+| `app/server.py` | API and pages | Working and online (Fabian) |
+| `app/static/` | One page with the three screens and the learning screen: `index.html`, `app.js`, `learn.js`, `app.css`. French, with an English switch | Working and online (Fabian) |
 
 ### API
 Agreed first, so we can work at the same time.
 
 | Call | Used by | What it does |
 |---|---|---|
-| `GET /api/customers` | Customer | Example customers of both sites |
+| `GET /api/meta` | All | The app's date, days and slots, the catalogue, and whether the AI model is available |
+| `GET /api/customers` | Customer | Example customers of both sites, or a search by name with `?q=` |
 | `GET /api/customers/{ref}` | Customer | Their machines, contract and open requests |
 | `POST /api/requests` | Customer, office | New request: machine, symptom or text, slots |
-| `GET /api/requests` | Office | All requests with status |
+| `POST /api/understand` | Customer | The fault code behind the customer's own words, by our classifier |
+| `GET /api/office` | Office | Requests to schedule, visits of the day, awaited parts, invoices to review and to collect, and the log |
+| `GET /api/technicians` | Technician | Technicians of both sites with their visits |
 | `GET /api/requests/{id}` | All | One request with likely parts and recommended technicians |
 | `POST /api/requests/{id}/assign` | Office | Technician and slot |
 | `GET /api/learning` | Office | The 24 months replayed, and what visits closed today have taught |
