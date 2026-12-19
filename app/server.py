@@ -93,7 +93,7 @@ def _change(path, body):
     elif action == "travel":
         core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN), body.get("tech"))
     elif action == "close":
-        core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"], body.get("text", ""))
+        core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"], body.get("text", ""), body.get("checks", []))
     elif action == "confirm":
         core.confirm(req, body["works"])
     elif action == "invoice":  # with parts and minutes it corrects one visit; empty, it approves

@@ -182,7 +182,7 @@ All 62 vans carry the same list of 36 references from 2019. It holds 29% of the 
 | Kit of 2019 | 29% | €1,241 |
 | The 36 most used parts | 66% | €4,071 |
 
-A better kit works, but filling 62 vans costs about €250,000 and Brévane cannot invest more than €10,000 without approval. So we load what each visit is likely to need, starting with parts the company already owns. The new kit list comes free from the same counts, and it is our next step for the CEO.
+A better kit works, but filling 62 vans with those 36 parts costs about €250,000 and Brévane cannot invest more than €10,000 without approval. Even the kit that costs no more than today's takes €168,276 of purchases for 62 vans (`app/kit.py`), so it starts with a pilot: 3 vans in Paris for €8,115, then the court's approval for the rest. So we load what each visit is likely to need, starting with parts the company already owns. The new kit list comes free from the same counts, and it is our next step for the CEO.
 
 ### When an invoice is doubtful
 - The technician's words name a part that is on no line of the invoice. Almost every part exists in several references, so the technician picks it from the few that fit; if they do not, the office does.

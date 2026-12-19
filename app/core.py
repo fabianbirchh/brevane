@@ -260,7 +260,7 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), reliability=reliability(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), reliability=reliability(req), extras=extras(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
         parts=[dict(ref=ref, name=part_name(ref), p=round(p, 3), where=where(ref, req["site"], req["tech"], req)) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
@@ -417,61 +417,87 @@ EARN = _earn()
 # --- Follow-ups the office sends itself: contract renewals (app/rules.py) and late legal leak checks (app/revenue.py).
 RENEWALS = rules.renewals(NOW.date(), within=90)
 FGAS = revenue.fgas_due(NOW.date())
-sent = {}  # (kind, id) -> what the office did, kept in memory like the log
+FGAS_BY_MACHINE = {x["machine"]: x for x in FGAS}
+OPEN = ("assigned", "on_the_way", "on_site")
 
 
-def _follow_log(kind, key, action, client, **more):
-    sent[kind, key] = action
+def _follow_log(key, action, client, **more):
     log.append(dict(at=NOW.isoformat(), who="office", action=action, request=key, customer=customers.get(client, {}).get("name", client), **more))
 
 
+def _logged(action, field):
+    return {x[field] for x in log if x["action"] == action}
+
+
+def _leak_checks():
+    """Machines whose leak check is on an open visit, and those a technician has done. Read from the visits, so a cancelled visit or a restart loses nothing."""
+    added = {m for r in requests.values() if r["status"] in OPEN for m in r.get("extras", [])}
+    done = {m for r in requests.values() for v in r["visits"] for m in v.get("checks", [])}
+    return added, done
+
+
 def follow():
-    """Renewals first by days left; leak checks first at customers a technician already visits this week (no extra trip)."""
+    """What is left to do. Renewals first by days left; leak checks first at customers a technician already visits this week (no extra trip)."""
     name = lambda ref: customers.get(ref, {}).get("name", ref)
     planned = {}
     for r in requests.values():
-        if r["day"] and r["status"] in ("assigned", "waiting_part") and r["client"] not in planned:
+        if r["day"] and r["status"] == "assigned" and r["client"] not in planned:
             planned[r["client"]] = r
+    proposed = _logged("renewal_sent", "contract")
     coming = [x for x in RENEWALS if x["days_left"] >= 0]
+    todo = [x for x in coming if x["contract"] not in proposed]
     renew = [dict(contract=x["contract"], customer=name(x["client"]), tier=x["tier"], price=x["price_ht"], end=x["end"].isoformat(),
-                  days_left=x["days_left"], step=x["step"], who=x["who"], source=x["source"], done=sent.get(("renewal", x["contract"])))
-             for x in coming[:12]]
-    nearby = [x for x in FGAS if x["client"] in planned]
+                  days_left=x["days_left"], step=x["step"], who=x["who"], source=x["source"]) for x in todo[:12]]
+    added, done = _leak_checks()
+    written = _logged("leak_letter_sent", "machine")
+    late = [x for x in FGAS if x["machine"] not in done]
+    left = [x for x in late if x["machine"] not in added]
+    nearby = [x for x in left if x["client"] in planned]
     rows = []
-    for x in (nearby + [x for x in FGAS if x["client"] not in planned])[:12]:
+    for x in (nearby + [x for x in left if x["client"] not in planned and x["machine"] not in written])[:12]:
         visit = planned.get(x["client"])
         rows.append(dict(machine=x["machine"], customer=name(x["client"]), site=x["site"], tonnes=x["tonnes"], every=x["every_days"],
                          last=x["last_check"] and x["last_check"].isoformat(), price=x["price_ht"], letter=x["letter"], source=x["source"],
-                         visit=visit and dict(id=visit["id"], day=visit["day"].isoformat(), slot=visit["slot"]),
-                         done=sent.get(("fgas", x["machine"]))))
-    return dict(renewals=dict(count=len(coming), total=round(sum(x["price_ht"] for x in coming)), lapsed=len(RENEWALS) - len(coming), top=renew,
+                         visit=visit and dict(id=visit["id"], day=visit["day"].isoformat(), slot=visit["slot"])))
+    euros = lambda items: round(sum(x["price_ht"] for x in items))
+    return dict(renewals=dict(count=len(coming), total=euros(coming), todo=len(todo), lapsed=len(RENEWALS) - len(coming), top=renew,
                               source="contrats_maintenance.csv, conditions_contrats_2026.md"),
-                fgas=dict(count=len(FGAS), total=round(sum(x["price_ht"] for x in FGAS)), nearby=len(nearby),
-                          nearby_total=round(sum(x["price_ht"] for x in nearby)), top=rows, source="parc_equipements.csv, grille_tarifaire_2026.md"))
+                fgas=dict(count=len(late), total=euros(late), nearby=len(nearby), nearby_total=euros(nearby),
+                          added=len(added), added_total=euros(FGAS_BY_MACHINE[m] for m in added), done=len(done),
+                          top=rows, source="parc_equipements.csv, grille_tarifaire_2026.md"))
 
 
 def follow_up(kind, key):
-    """The office records that it sent a renewal proposal, or added a leak check to a visit already planned. Nothing is sent by itself."""
+    """The office records that it sent a proposal or a letter, or adds a leak check to a planned visit: the technician does it and it is billed (close()).
+    Nothing is sent by itself. A second click changes nothing."""
     if kind == "renewal":
         x = next((x for x in RENEWALS if x["contract"] == key), None)
         if not x:
             raise KeyError(key)
-        _follow_log("renewal", key, "renewal_sent", x["client"], contract=key)
+        if key not in _logged("renewal_sent", "contract"):
+            _follow_log(key, "renewal_sent", x["client"], contract=key)
     elif kind == "fgas":
-        x = next((x for x in FGAS if x["machine"] == key), None)
-        if not x:
-            raise KeyError(key)
-        visit = next((r for r in requests.values() if r["client"] == x["client"] and r["day"] and r["status"] in ("assigned", "waiting_part")), None)
+        x = FGAS_BY_MACHINE[key]
+        if any(key in machines for machines in _leak_checks()):
+            return dict(ok=True)
+        visit = next((r for r in requests.values() if r["client"] == x["client"] and r["day"] and r["status"] == "assigned"), None)
         if visit:
-            visit.setdefault("extras", [])
-            if key not in visit["extras"]:
-                visit["extras"].append(key)
-            _follow_log("fgas", key, "leak_check_added", x["client"], machine=key, visit=visit["id"], day=visit["day"].isoformat())
-        else:
-            _follow_log("fgas", key, "leak_letter_sent", x["client"], machine=key)
+            visit.setdefault("extras", []).append(key)
+            _follow_log(key, "leak_check_added", x["client"], machine=key, visit=visit["id"], day=visit["day"].isoformat())
+        elif key not in _logged("leak_letter_sent", "machine"):
+            _follow_log(key, "leak_letter_sent", x["client"], machine=key)
     else:
         raise ValueError("Unknown follow-up")
     return dict(ok=True)
+
+
+def extras(req):
+    """The leak checks the office added to this visit, as the technician sees them."""
+    out = []
+    for key in req.get("extras", []):
+        m = B.machines[key]
+        out.append(dict(machine=key, type=m["type"], brand=m["marque"], model=m["modele"], where=m["localisation"], price=FGAS_BY_MACHINE[key]["price_ht"]))
+    return out
 
 
 def _allocate():
@@ -623,6 +649,10 @@ def _bill_visit(req, v):
     if v["missing"]:
         bill["doubts"].append("part_not_billed")
         bill["status"] = "to_review"
+    for key in v.get("checks", []):  # a fixed price each, on machines without a contract
+        price = FGAS_BY_MACHINE[key]["price_ht"]
+        bill["lines"].append(dict(what="leak_check", machine=key, list=price, amount=price))
+        bill["total"] = round(bill["total"] + price, 2)
     return bill
 
 
@@ -658,8 +688,9 @@ def _finalize_visit(req, visit):
         visit["learned"] = _learn(req, visit)
 
 
-def close(req, outcome, used, minutes, text=""):
-    """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
+def close(req, outcome, used, minutes, text="", checks=()):
+    """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request.
+    `checks`: the added leak checks that were done. The others go back to the office's list."""
     if req["status"] != "on_site":
         raise ValueError("only an on-site visit can be closed")
     if outcome not in ("resolu", "piece_a_commander", "non_resolu"):
@@ -667,10 +698,14 @@ def close(req, outcome, used, minutes, text=""):
     parts = _checked_parts(used)
     if outcome == "piece_a_commander" and not parts:
         raise ValueError("specify the missing part")
+    checks = list(dict.fromkeys(checks))
+    if not set(checks) <= set(req.get("extras", [])):
+        raise ValueError("this leak check is not part of the visit")
     first = parts[0]["ref"] if parts else None
     fixed = outcome == "resolu"
     visit = dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
-                 used=parts, text=text.strip(), named=req.pop("named", []), learned=None)
+                 used=parts, checks=checks, text=text.strip(), named=req.pop("named", []), learned=None)
+    req["extras"] = []
     bill = visit["invoice"] = _bill_visit(req, visit)
     if req["reserved"]:
         if fixed:
