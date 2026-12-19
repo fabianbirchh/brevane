@@ -201,7 +201,8 @@ A replay of the 24 months (`app/learning.py`) is at `#learn`, kept off the offic
 
 | Question | Result |
 |---|---|
-| Can the missing part be predicted? | It was in our top 3 in **71%** of 1,898 stalled breakdowns the model had not seen. A fixed kit per brand gets 38% |
+| Can the missing part be predicted? | Our three suggestions had the right type of part in **95%** of 1,898 stalled breakdowns the model had not seen, and the exact reference in **71%**. A fixed kit per brand gets 50% and 38% |
+| Why not more on the exact reference? | The data does not say which one it is. The best of 48 variants reaches 72%, and so does a model told the real fault and the whole history |
 | Would another kind of AI do better? | Not that we found. A neural network gets 70.1% against our 71.4%, a tie. Claude Haiku gets 30% without Brévane's history. All tests in [model.md](model.md) |
 | Does it work in both sites? | 71% Paris, 73% Lyon |
 | Does it improve with history? | 58% with one month of history, 71% with eighteen |
@@ -211,6 +212,7 @@ A replay of the 24 months (`app/learning.py`) is at `#learn`, kept off the offic
 | Does our invoice match theirs? | 98% Paris, 90% Lyon |
 
 ### What we must not claim
+- **"95% accuracy" on its own.** It is the right *type* of part among three suggestions, an easier question than the exact reference (71%). Always say both.
 - **That each retraining is a big jump.** With 18 months already learned, retraining every month gives 71.7% against 71.4%. The loop shows its worth against a model trained once and left alone: 71.5% against 63.5% if it stopped after 3 months, and 68.6% after 12. Always say which one we compare with.
 - **That we beat neural networks or LLMs.** We tied with one small network and tried one LLM with one prompt.
 - **That it diagnoses.** Two breakdowns in three need no part. We show odds and the technician decides.

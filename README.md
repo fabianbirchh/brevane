@@ -49,7 +49,7 @@ flowchart TD
   CHECK -- "Yes: 98% in Paris,<br>90% in Lyon" --> PICK(["<b>Fabian and Pau</b> choose the problem and the idea"])
   PICK --> TEST{{"Does the idea work on visits it has not seen?"}}
   TEST -- "No: drop it" --> PICK
-  TEST -- "Yes: the missing part<br>is in our top 3, 71%" --> PLAN["<b>2 · ARCHITECTURE</b><br>Claude Code with Fable 5.2 writes one plan:<br>the API and who owns each file"]
+  TEST -- "Yes: type of part 95%,<br>exact reference 71%" --> PLAN["<b>2 · ARCHITECTURE</b><br>Claude Code with Fable 5.2 writes one plan:<br>the API and who owns each file"]
   PLAN --> SPLIT["<b>3 · CODING</b><br>Two people in parallel, one branch per task"]
   SPLIT --> F["<b>Fabian</b> with Claude Code<br>Screens, server, parts model,<br>AI report reader"]
   SPLIT --> P["<b>Pau</b> with Claude Code and Codex<br>Dispatcher, van kit,<br>invoice and payment rules"]
@@ -82,7 +82,7 @@ Most commit messages name the model that helped write the change.
 ### How we kept AI honest
 
 1. **Code calculates every figure** from the raw exports ([`analysis/figures.py`](analysis/figures.py)). No number comes from a model's answer. Our price rules reproduce 98% of the real invoices in Paris and 90% in Lyon.
-2. **Every claim is tested on visits the model has not seen.** The missing part is in our top 3 for 71% of 1,898 such visits, and for 28% once the parts are shuffled ([model card](docs/model.md)).
+2. **Every claim is tested on visits the model has not seen.** On 1,898 such visits it suggests the right type of part 95% of the time and the exact reference 71%. Taught with the parts shuffled, the exact reference drops to 28% ([model card](docs/model.md)).
 3. **Nothing is merged unchecked.** 89 automated tests follow a request to its payment, Codex reviews Claude's code, and we walk the full path in a browser.
 
 ## What AI does inside the app
@@ -131,18 +131,19 @@ In the week of 1 December, 43 visits are waiting for a part. For **29 of them, t
 
 ## Which part will be missing?
 
+**From one sentence by the customer and the machine it is about, our own model suggests the right type of part 95% of the time, and the exact reference 71%.**
+
 A missing part is what sends a technician back a second time. We trained a small model from zero on Brévane's past visits. It suggests three parts for each breakdown, shows how reliable the suggestion is and costs nothing to run.
 
 We tested it on 1,898 visits of June to November 2026 that stopped for lack of a part, none of which it had seen.
 
-| Way of choosing three parts | Missing part found |
-|---|---|
-| The brand's three most used parts | 38.1% |
-| The three most used on that machine type and brand | 50.8% |
-| A neural network trained on the same data | 70.1% |
-| **Our model** | **71.4%** (95% interval 69.3 to 73.4%) |
+| Way of choosing three parts | Right type of part | Exact reference |
+|---|---|---|
+| The brand's three most used parts | 50.2% | 38.1% |
+| The three most used on that machine type and brand | 68.9% | 50.8% |
+| **Our model** | **95.1%** | **71.4%** |
 
-The neural network is level with ours, so we kept the simpler one. The [model card](docs/model.md) has every test, including Claude on the same task, and what the model does not do.
+A neural network trained on the same data finds the exact reference 70.1% of the time, level with ours, so we kept the simpler one. We also tried 48 variants of our model: the best reaches 72.4%, because the data does not say which reference of that type it is. The [model card](docs/model.md) has every test, including Claude on the same task, and what the model does not do.
 
 <details>
 <summary><strong>It learns from every visit</strong></summary>
