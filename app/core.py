@@ -118,6 +118,14 @@ def likely_parts(req):
     return parts_model.suggest(req["code"], m["type"], m["marque"], 3)
 
 
+def no_part_share(req):
+    """Share of similar past breakdowns that needed no part at all. None when it does not apply."""
+    m = B.machines.get(req["machine"])
+    if req["need"] or not m or req["kind"] != "depannage":
+        return None
+    return round(max(0.0, 1 - sum(p for _, p in parts_model.suggest(req["code"], m["type"], m["marque"], 999))), 3)
+
+
 # --- Invoice
 def invoice(site, kind, plan, minutes, used):
     """Lines of one visit under the contract and the price list, each with the price it would have without a contract."""
@@ -170,7 +178,7 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, works=req["works"], visits=req["visits"], loaded=req["loaded"],
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"],
         parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
@@ -223,7 +231,11 @@ def office():
         r["deadline_"], _ = deadline(r["requested"], r["plan"], r["priority"])
     queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
     live = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part")]
-    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live],
+    today = [r for r in requests.values() if r["day"] == NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
+    owed = [r for r in requests.values() if r["status"] == "invoiced"]
+    counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
+                  owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
+    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts,
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
 
 
