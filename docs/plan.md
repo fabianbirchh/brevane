@@ -301,6 +301,7 @@ Agreed first, so we can work at the same time.
 | `POST /api/requests/{id}/assign` | Office | Technician and slot |
 | `GET /api/technicians/{id}/day` | Technician | Visits of the day, with parts and where they are |
 | `POST /api/requests/{id}/parts` | Technician | Parts added to the load |
+| `POST /api/requests/{id}/reserve` | Office | Sets aside the part a scheduled visit waits for, or releases it |
 | `POST /api/requests/{id}/travel` | Technician | "On my way" with minutes, or "I have arrived" |
 | `POST /api/requests/{id}/report` | Technician | Text in; parts, minutes and outcome out, to confirm |
 | `POST /api/requests/{id}/close` | Technician | Confirmed report: invoice or return visit |

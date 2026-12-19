@@ -1,6 +1,7 @@
 """Run with python3 -m unittest discover -s tests. No network or AI calls."""
 import sys
 import unittest
+from collections import defaultdict
 from copy import deepcopy
 from pathlib import Path
 from unittest.mock import patch
@@ -216,3 +217,39 @@ class WorkflowTests(unittest.TestCase):
             self.assertIsNone(rows[1]["found"])
             self.assertIsNone(rows[2]["found"])
             self.assertEqual(core.dispatcher.van[tech][ref], 1)
+
+    def test_reserved_unit_leaves_the_stock_until_released(self):
+        first, second = self.request(), self.request()
+        ref = next(iter(core.B.catalogue))
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+            for req in (first, second):
+                req.update(waiting=True, need=ref)
+            with self.assertRaises(ValueError):
+                core.reserve(first)  # nobody is going yet
+            for req in (first, second):
+                core.assign(req, *self.choice(req))
+            core.reserve(second)
+            core.reserve(second)  # a double click takes one unit
+            self.assertEqual(core.warehouse[ref]["PARIS"], 0)
+            found = {r["id"]: r["found"] for r in core.awaited()}
+            self.assertIsNone(found[first["id"]])
+            self.assertTrue(found[second["id"]]["reserved"])
+            with self.assertRaises(ValueError):
+                core.reserve(first)
+            core.reserve(second, False)
+            self.assertEqual(core.warehouse[ref]["PARIS"], 1)
+
+    def test_reserved_part_returns_to_stock_only_if_not_used(self):
+        ref, other = list(core.B.catalogue)[:2]
+        for outcome, used, left in (("resolu", ref, 0), ("piece_a_commander", other, 1)):
+            req = self.request()
+            with self.subTest(outcome=outcome), patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+                req.update(waiting=True, need=ref)
+                core.assign(req, *self.choice(req))
+                core.reserve(req)
+                core.load(req, ref)
+                core.travel(req, "leave")
+                core.travel(req, "arrive")
+                core.close(req, outcome, [(used, 1)], 60)
+                self.assertIsNone(req["reserved"])
+                self.assertEqual(core.warehouse[ref]["PARIS"], left)

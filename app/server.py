@@ -51,6 +51,8 @@ def post(path, body):
         core.assign(req, body["tech"], body["day"], body["slot"])
     elif action == "parts":
         core.load(req, body["ref"])
+    elif action == "reserve":
+        core.reserve(req, body["on"])
     elif action == "travel":
         core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN))
     elif action == "close":

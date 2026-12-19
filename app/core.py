@@ -25,6 +25,7 @@ NOW = datetime(2026, 12, 1, 9, 30)  # when interventions_planifiees.csv was expo
 DAYS = [date(2026, 12, d) for d in range(1, 6)]
 USUAL_TRIP_MIN = 43  # median trip recorded in Paris over 12 months (docs/evidence.md)
 SITE = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
+DEPOTS = tuple(SITE.values())
 SCHEDULE_STATUS = {"planifiee": "assigned", "en_cours": "on_site", "en_attente_piece": "assigned"}
 lock = threading.Lock()
 
@@ -82,7 +83,7 @@ def _seed():
             priority=r["priorite"] or "P2", code=None, text="", requested=NOW, plan=B.coverage(r["client_ref"], r["equipement_id"], on),
             status=SCHEDULE_STATUS[r["statut"]], tech=r["technicien"], day=on, slot=r["creneau_prevu"], need=r["piece_attendue"] or None,
             waiting=r["statut"] == "en_attente_piece", note=r["notes_dispatch"], origin=r["intervention_origine"] or None,
-            source="interventions/interventions_planifiees.csv", days=[], slots=[], visits=[], eta=None, works=None, loaded=[])
+            source="interventions/interventions_planifiees.csv", days=[], slots=[], visits=[], eta=None, works=None, loaded=[], reserved=None)
 
 
 _seed()
@@ -120,6 +121,26 @@ def _locations(ref, site, tech, taken):
 def where(ref, site, tech=None):
     """Every place inside the company that holds this part, nearest first."""
     return [group for group, _ in _locations(ref, site, tech, Counter())]
+
+
+def _restock(source, units):
+    """Add or remove units of a part in one depot or van. A reserved unit leaves the stock, so nobody else is offered it."""
+    ref, owner = source
+    stock, key = (warehouse[ref], owner) if owner in DEPOTS else (dispatcher.van[owner], ref)
+    stock[key] = stock.get(key, 0) + units
+
+
+def held(req):
+    """Where the unit reserved for this visit is, seen by its technician. None without a reservation."""
+    if not req["reserved"]:
+        return None
+    owner = req["reserved"][1]
+    if owner in DEPOTS:
+        return dict(place="warehouse" if owner == req["site"] else "other_site", reserved=True)
+    if owner == req["tech"]:
+        return dict(place="van", reserved=True)
+    tech = dispatcher.techs[owner]
+    return dict(place="colleague" if tech["site"] == req["site"] else "other_site_van", who=[tech["name"]], reserved=True)
 
 
 def likely_parts(req):
@@ -204,7 +225,7 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"],
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
         parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
@@ -321,20 +342,25 @@ LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE),
                     never=sum(not x["reminders"] for x in LATE), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
 
 
-def awaited():
-    """Visits waiting for a part, and where one unit can be taken. Each unit is handed out once, most urgent first."""
+def _allocate():
+    """(visit, where its part is, the physical unit) for each visit waiting for a part. Each unit is handed out once, most urgent first."""
     taken, out = Counter(), []
     stuck = sorted((r for r in requests.values() if r["waiting"] and r["need"]),
                    key=lambda r: (r["priority"], r["day"] or date.max))
     for r in stuck:
-        v = view(r)
-        v["found"] = None
-        for group, source in _locations(r["need"], r["site"], r["tech"], taken):
+        if r["reserved"]:  # its unit has already left the stock
+            out.append((r, held(r), r["reserved"]))
+            continue
+        group, source = next(_locations(r["need"], r["site"], r["tech"], taken), (None, None))
+        if source:
             taken[source] += 1
-            v["found"] = group
-            break
-        out.append(v)
+        out.append((r, group, source))
     return out
+
+
+def awaited():
+    """Visits waiting for a part, and where one unit can be taken."""
+    return [dict(view(r), found=group) for r, group, _ in _allocate()]
 
 
 # --- What each person does
@@ -355,7 +381,7 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
     req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
                code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,
                need=None, waiting=False, note="", origin=None, source="app", days=dates, slots=list(slots),
-               visits=[], eta=None, works=None, loaded=[])
+               visits=[], eta=None, works=None, loaded=[], reserved=None)
     requests[req["id"]] = req
     _note(by, "created", req, code=code, priority=priority)
     return req
@@ -386,6 +412,24 @@ def load(req, ref):
         if ref == req["need"]:
             req["waiting"] = False
         _note("technician", "loaded", req, part=ref)
+
+
+def reserve(req, on=True):
+    """The office sets aside, for one scheduled visit, the unit the awaited parts list shows. It can be undone until the technician loads it."""
+    if req["status"] != "assigned" or not req["waiting"]:
+        raise ValueError("only a scheduled visit waiting for a part can have one reserved")
+    if bool(on) == bool(req["reserved"]):
+        return  # retry of the same click
+    if on:
+        source = next(source for r, _, source in _allocate() if r is req)
+        if not source:
+            raise ValueError("no unit of this part is left in the company")
+        _restock(source, -1)
+        req["reserved"] = source
+    else:
+        _restock(req["reserved"], 1)
+        req["reserved"] = None
+    _note("office", "reserved" if on else "released", req, part=req["need"], tech=dispatcher.techs[req["tech"]]["name"])
 
 
 def travel(req, action, minutes=USUAL_TRIP_MIN):
@@ -460,6 +504,9 @@ def close(req, outcome, used, minutes, text=""):
     req["visits"].append(visit)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
+    if req["reserved"] and not fixed:
+        _restock(req["reserved"], 1)  # not used: back where it was
+    req["reserved"] = None
     if fixed:
         req.update(status="done", waiting=False)
     else:  # comes back to the office as a return visit; if a part is missing we already know which
