@@ -68,6 +68,15 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 | Arrivals within N minutes of a fixed 43 min guess | 15 min: 57.8%; 20 min: 71.8%; 30 min: 87.1% | what we would get without asking the technician |
 | When customers call to chase a visit | on the day: 12.1%; the day before: 25.2%; two or more days before: 62.7% | 3,543 Paris calls that match a customer with a pending visit |
 
+## Payment
+
+| Figure | Value | How it is measured |
+|---|---|---|
+| Overdue visit invoices | 2,052, €562,186 | 88.9% of all overdue invoices and 29.4% of the money. Both sites, including VAT |
+| Overdue visit invoices never chased | 41.9% | no reminder recorded; the typical invoice is €238 |
+| Visit invoices paid after the due date | 61.3% | 29 days late on average; invoiced in the last 12 months and already paid |
+| Visit invoices still unpaid after six months or more | 2.9% | invoiced from June 2025 to May 2026: most customers pay, but late |
+
 ## Paris and Lyon
 
 | Figure | Value | How it is measured |

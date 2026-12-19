@@ -15,7 +15,7 @@ Kaoly Hackathon, Paris, 19 December 2026.
 
 The plan is set and the parts model is measured. The app is being built.
 
-**From breakdown to invoice with no phone calls and no paper: the right technician, with the right part.** One web app for three people: the customer reports, the office confirms who goes, the technician knows what to load and the invoice comes out calculated, in Paris and in Lyon.
+**From breakdown to payment with no phone calls and no paper: the right technician, with the right part.** One web app for three people: the customer reports, the office confirms who goes, the technician knows what to load and the invoice comes out calculated and followed until it is paid, in Paris and in Lyon.
 
 - [The plan](docs/plan.md)
 - [Evidence that it can work](docs/evidence.md)
@@ -59,6 +59,7 @@ Python 3.9 or later, no packages to install:
 ```bash
 python3 analysis/figures.py    # the case
 python3 analysis/evidence.py   # tests behind the plan, takes about a minute
+python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
 ```
 
 ## Credits

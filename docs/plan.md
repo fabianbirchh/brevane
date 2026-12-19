@@ -2,7 +2,7 @@
 
 **Premier Coup** (working name). In French, *du premier coup* means "at the first try": fixed on the first visit, billed right the first time.
 
-**From breakdown to invoice with no phone calls and no paper: the right technician, with the right part.**
+**From breakdown to payment with no phone calls and no paper: the right technician, with the right part.**
 
 The case is in [understanding-brevane.md](understanding-brevane.md). The measurements quoted here are in [evidence.md](evidence.md) and [figures.md](figures.md).
 
@@ -15,8 +15,9 @@ One breakdown crosses three people, and information is lost at each step.
 | Customer → office | They phone, or phone again to ask when the technician is coming | 15% of calls missed, 33% on Mondays from 8 to 10 am |
 | Office → technician | Assigned by eye, with no hint of which part will be needed | 4,031 breakdowns a year stopped by a missing part |
 | Technician → office | Paper in Lyon, free text in Paris | €131k of visits never billed, €72k of Lyon parts not charged |
+| Invoice → payment | One person chases both sites, one invoice at a time | 2,052 overdue visit invoices, €562k; 42% never chased |
 
-We solve this one journey from start to end. We do not touch quotes, collections or contract renewals.
+We solve this one journey from start to end. We do not touch quotes, contract renewals or the debt from installations.
 
 ## 2. What we build
 
@@ -31,11 +32,14 @@ flowchart TD
   R --> Q{"Fixed?"}
   Q -- "No: part missing" --> W["Visit stays open,<br>the part is located,<br>a return is proposed"]
   W --> O
-  Q -- "Yes" --> I["Code calculates the invoice<br>from contract and price list"]
+  Q -- "Yes" --> K["CUSTOMER<br>confirms it works"]
+  K -- "Still broken" --> O
+  K -- "Works, or no answer<br>in two days" --> I["Code calculates the invoice<br>from contract and price list"]
   I --> D{"Any doubt?"}
   D -- "Yes" --> P["OFFICE reviews it"]
   D -- "No" --> X["Ready to export<br>Paris: Sage columns<br>Lyon: EBP columns"]
   P --> X
+  X --> Y["CUSTOMER sees what is due<br>and by when.<br>OFFICE sees it as pending<br>until it is paid"]
   R --> L["The parts model learns<br>from this visit"]
   L -.-> S
 ```
@@ -45,6 +49,7 @@ flowchart TD
 2. Picks what fails from the options that fit that machine, or writes it. Two yes/no questions set the urgency: is food at risk, and is the kitchen stopped?
 3. Picks the time slots that suit them.
 4. Follows the visit on the same page, without calling. See [below](#when-is-the-technician-coming).
+5. Confirms that the machine works, and sees the invoice and its due date. See [below](#closing-and-getting-paid).
 
 The web is the normal way in. **The phone stays for emergencies**, and the office fills in the same form during the call. Brévane already has a portal, only for Premium customers, and even they used it for just 53 of 624 Paris breakdowns. Ours is open to everyone and must be faster than calling.
 
@@ -52,6 +57,7 @@ The web is the normal way in. **The phone stays for emergencies**, and the offic
 1. Sees the requests sorted by urgency, each with its contract, priority and likely parts.
 2. Sees up to three technicians, best first, with the reasons. Confirms in one click or picks another.
 3. Reviews only the invoices marked as doubtful.
+4. Sees what is pending payment, what is late, and the next step for each one.
 
 ### Technician
 Phone screen, in French, large buttons.
@@ -78,6 +84,35 @@ Telling the customer only when the technician leaves would come too late for mos
 
 The demo shows the change on the customer's screen and as a browser notification if they allow it. Text messages need a paid provider, so they are a next step.
 
+### Closing and getting paid
+The visit closes twice: the technician says what was done, then the customer says whether it works.
+
+| Customer's answer | What happens |
+|---|---|
+| "Yes, it works" | The visit is closed. The customer sees each line of the invoice, why it is charged, and the due date 30 days later |
+| "No, still broken" | It goes back to the office as a return visit. The invoice waits until a person looks at it |
+| No answer in two working days | The invoice goes out anyway, and the customer can still dispute it |
+
+**The invoice never waits for a customer who does not answer.** Otherwise we would create a new way to miss the six-week limit.
+
+Confirming on the spot also prevents disputes. Each "I am under contract" complaint costs collections 30 minutes; here the contract is already applied and the reason is written next to each line.
+
+**Then the office sees it as pending until a person marks it as paid.** The steps get firmer with time:
+
+| When | Step | Who decides |
+|---|---|---|
+| 5 days before the due date | Friendly notice on the customer's page | Automatic |
+| 1 day late | Reminder with the invoice | Automatic |
+| 15 days late | Second reminder, which mentions the legal late fees | Automatic, except chains and disputed invoices |
+| 30 days late | Draft of a formal notice (*mise en demeure*) | A person reviews and sends it |
+| After that | Lawyer or collection agency | A person |
+
+**Firm, not threatening.** 61% of visit invoices are paid late, by 29 days on average, but only 3% are still unpaid after six months. Most customers are slow, not refusing to pay. Chains have said they will leave if pushed, so a person handles them.
+
+French law gives a business €40 per late invoice plus interest, if its invoices and terms say so. We show it only as something to check with Brévane's lawyer, and never add it on our own.
+
+What it is worth: this brings cash in sooner. It does not raise the yearly result. The day counts are our proposal and can be changed.
+
 ## 3. The decisions the app makes
 
 | Decision | How | Who has the last word |
@@ -85,9 +120,11 @@ The demo shows the change on the customer's screen and as a browser notification
 | What is failing | Word-count classifier trained on past requests (`app/symptoms.py`) | Customer picks from the list; office can change it |
 | Which parts to load | Counts over past breakdowns with the same symptom, machine type and brand (`app/parts.py`) | Technician |
 | Where the part is | November stock count of vans and warehouses | Technician |
-| Who goes | Rules below | Office |
+| Who goes | Scores distance, part, level and workload (`app/dispatch.py`) | Office |
 | What the technician did | AI model turns the sentence into parts, minutes and outcome | Technician confirms |
 | How much to bill | Contract and price list, in code | Office, when there is a doubt |
+| Whether it is fixed | Technician's report, then the customer's answer | Customer |
+| When to chase a payment | Days late, in code | A person, from the formal notice on |
 
 ### Which request goes first: urgency
 1. P1 first: food at risk or the kitchen stopped during service. Then P2, then P3. These are Brévane's own definitions.
@@ -105,7 +142,9 @@ Only technicians of that site who work that day and are free in one of the custo
 
 We group by place and not by type of fault. Two similar breakdowns rarely need the same part: 82 of 2,442 pairs did. The exception is a return visit, where the part is already known.
 
-The order is our own judgement, not something the data proves. The screen shows the reasons. A Paris technician makes about two visits a day, each with a two-hour slot, so **choosing who goes matters more than ordering the stops**.
+Distances come from geocoded addresses, in a straight line times 1.3, with no traffic. Replaying the 190 visits of 1-5 December, the dispatcher needs **30% fewer estimated kilometres** than the office's schedule (2,722 against 3,871), and 15 visits find their part already in the van against 2. It keeps every day and slot, and changes the technician on 146 visits. The cost: the same technician returns on 24 of 90 return visits, against 68 today. The office can always keep the first technician. Run `python3 analysis/dispatch_check.py` to repeat it.
+
+The weights are our own judgement, not something the data proves. The screen shows the reasons. A Paris technician makes about two visits a day, each with a two-hour slot, so **choosing who goes matters more than ordering the stops**.
 
 ### Why not just renew the van kit
 All 62 vans carry the same list of 36 references from 2019. It holds 29% of the parts that breakdowns need, and only 6% of those that stall them.
@@ -140,7 +179,8 @@ Every confirmed visit adds one case to the counts, so the next similar breakdown
 ### What we must not claim
 - **That retraining makes it much better.** Retraining every month gives 71.7% against 71.4%. Its value is following new machines and faults.
 - **That it diagnoses.** Two breakdowns in three need no part. We show odds and the technician decides.
-- **Minutes saved on the road.** Travel time in this data does not change with distance.
+- **Minutes saved on the road.** Travel time in this data does not change with distance. We can quote estimated kilometres, as an estimate.
+- **That we fix the debt.** We chase visit invoices: 89% of the overdue invoices but 29% of the money.
 - **99.8% accuracy on customer text.** The texts are synthetic and repetitive. Real customers write worse.
 - **That every return visit disappears.** At most 37% of stalled breakdowns had the part both predicted and in stock, and only if all three parts were always loaded.
 
@@ -159,7 +199,7 @@ Same screens, same steps, two outputs. We do not merge the two systems.
 | Travel time | 100% | Never | "On my way" button |
 | Report | App | Paper, typed 9 days later on average | Same phone screen as Paris |
 
-**What both already have**, and is all the app needs to start: addresses, machines, contracts, warehouse and van stock, technicians' calendar and the 1-5 December schedule, where every visit names its machine and technician. Distance is worked out from the postcode, so Lyon does not need past travel times.
+**What both already have**, and is all the app needs to start: addresses, machines, contracts, warehouse and van stock, technicians' calendar and the 1-5 December schedule, where every visit names its machine and technician. Distance is worked out from the addresses, so Lyon does not need past travel times.
 
 **What stays different:**
 
@@ -196,7 +236,9 @@ flowchart LR
 |---|---|---|
 | `app/parts.py` | Suggests parts and learns | Done and measured |
 | `app/symptoms.py` | Customer text to fault code | Done and measured |
-| `app/rules.py` | Contract, price, doubts, who goes, where the part is | To do; prices come from `analysis/brevane.py` |
+| `app/dispatch.py` | Sorts requests by urgency and proposes who goes | Done (Pau) and tested on the December schedule |
+| `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
+| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do; prices come from `analysis/brevane.py` |
 | `app/report.py` | Technician's sentence to parts, minutes and outcome | To do |
 | `app/server.py` | API and pages | To do |
 | `app/static/` | `customer.html`, `office.html`, `technician.html` and a shared style | To do |
@@ -218,9 +260,11 @@ Agreed first, so we can work at the same time.
 | `POST /api/requests/{id}/report` | Technician | Text in; parts, minutes and outcome out, to confirm |
 | `POST /api/requests/{id}/close` | Technician | Confirmed report: invoice or return visit |
 | `POST /api/requests/{id}/invoice` | Office | Approve or correct |
+| `POST /api/requests/{id}/confirm` | Customer | "It works" or "still broken" |
+| `POST /api/requests/{id}/paid` | Office | Marks the invoice as paid |
 | `GET /api/export/{site}` | Office | Approved invoices in that site's columns |
 
-A request moves through: `received` → `assigned` → `on_the_way` → `on_site` → `done` → `to_review` or `ready` → `exported`. If a part is missing: `on_site` → `waiting_part` → `assigned`.
+A request moves through: `received` → `assigned` → `on_the_way` → `on_site` → `done` → `to_review` or `ready` → `invoiced` → `paid`. `done` lasts until the customer answers or two working days pass; "still broken" sends it back to `received`. If a part is missing: `on_site` → `waiting_part` → `assigned`.
 
 ## 7. Order of work
 
@@ -230,12 +274,12 @@ Each step must work online before the next one starts.
 |---|---|---|
 | 12:30 | **1. Skeleton online** | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
 | 14:30 | **2. The core** | Real parts with stock, recommended technician, report by form, and a correct Paris invoice |
-| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "On my way" with an arrival time, and the customer sees it at once; missing part reopens the visit; odds change after closing |
+| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "On my way" with an arrival time, and the customer sees it at once; missing part reopens the visit; odds change after closing; customer confirms and the office sees the payment as pending |
 | 16:15 | **4. Polish** | Text or dictation read by the AI model, map of the day, clear on a phone |
 | 17:00 | **5. Freeze** | README, AI chart, demo recording and final check |
 | 17:30 | Submission closes | |
 
-**If we are late, we cut in this order:** map, dictation, learning shown on screen. Steps 1 and 2 and the Lyon case are never cut.
+**If we are late, we cut in this order:** payment reminders, map, dictation, learning shown on screen. Steps 1 and 2 and the Lyon case are never cut.
 
 ### Who does what (proposal)
 
@@ -252,12 +296,12 @@ Different files, so we do not overwrite each other. Both of us must be able to e
 2. **Customer (25 s).** A Paris restaurant reports a breakdown in three taps.
 3. **Office (25 s).** Likely parts and the recommended technician, with the reasons. One click.
 4. **Technician (45 s).** What to load and where it is. "On my way", and the customer's phone shows the arrival time. Afterwards, one sentence about what was done.
-5. **Invoice (25 s).** Calculated from the contract, with each line explained. The same for Lyon, with its own prices and format.
+5. **Close and invoice (25 s).** The customer confirms it works and sees each line explained; the office sees it as pending payment. The same for Lyon, with its own prices and format.
 6. **Close (35 s).** What it is worth, what it costs, what comes next.
 
 ## 9. What we leave out
 
-Told as next steps, not built: live traffic, text messages, payment chasing, quotes, contract renewals, warranty claims, and a live connection to Sage and EBP.
+Told as next steps, not built: live traffic, text messages, online payment, sending the reminders by email, quotes, contract renewals, warranty claims, and a live connection to Sage and EBP.
 
 ## 10. Still open
 

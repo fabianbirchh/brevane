@@ -199,6 +199,19 @@ for a in table("telephonie/appels_aircall.csv"):
 known = sum(moment.values())
 add("Arrival", "When customers call to chase a visit", "; ".join(f"{k}: {pct(moment[k] / known)}" for k in ("on the day", "the day before", "two or more days before")), f"{n(known)} Paris calls that match a customer with a pending visit")
 
+# --- Getting paid
+bills = [(r["nature"], day(r["date_facture"]), day(r["date_echeance"]), day(r["date_reglement"]), number(r["montant_ttc"]), r["nb_relances"]) for r in paris_invoices]
+bills += [(r["Nature"], day(r["Date"]), day(r["Echéance"]), day(r["Réglée le"]), number(r["Total TTC"]), r["Relances"]) for r in lyon_invoices]
+late = [b for b in bills if b[3] is None and b[4] > 0 and b[2] < TODAY]
+late_visits = [b for b in late if b[0].lower() == "intervention"]
+add("Payment", "Overdue visit invoices", f"{n(len(late_visits))}, €{n(sum(b[4] for b in late_visits))}", f"{pct(len(late_visits) / len(late))} of all overdue invoices and {pct(sum(b[4] for b in late_visits) / sum(b[4] for b in late))} of the money. Both sites, including VAT")
+add("Payment", "Overdue visit invoices never chased", pct(mean(not int(number(b[5]) or 0) for b in late_visits)), f"no reminder recorded; the typical invoice is €{n(sorted(b[4] for b in late_visits)[len(late_visits) // 2])}")
+paid = [b for b in bills if b[0].lower() == "intervention" and b[3] and b[1] >= SINCE]
+delay = [(b[3] - b[2]).days for b in paid if b[3] > b[2]]
+add("Payment", "Visit invoices paid after the due date", pct(len(delay) / len(paid)), f"{mean(delay):.0f} days late on average; invoiced in the last 12 months and already paid")
+older = [b for b in bills if b[0].lower() == "intervention" and date(2025, 6, 1) <= b[1] <= date(2026, 6, 1)]
+add("Payment", "Visit invoices still unpaid after six months or more", pct(mean(b[3] is None for b in older)), "invoiced from June 2025 to May 2026: most customers pay, but late")
+
 # --- What each site records about a breakdown
 for label, p, l in (
     ("Machine identified", lambda r: r["equipement_id"] in machines, lambda r: r["Matériel"] in machines),
