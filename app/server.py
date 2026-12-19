@@ -75,14 +75,22 @@ def post(path, body):
 
 
 def read_report(rid, text):
-    """The technician's sentence read by the AI model. It only proposes: nothing changes until the technician sends the form."""
+    """Keep only the latest proposal for the same on-site visit."""
     with core.lock:
         req = core.requests[rid]
+        if req["status"] != "on_site":
+            return dict(ok=False, reason="stale_report")
+        visit = len(req["visits"])
+        revision = req.get("report_revision", 0) + 1
+        req["report_revision"] = revision
         machine = dict(core.B.machines.get(req["machine"]) or {})
         likely = [ref for ref, _ in core.likely_parts(req)] + req["loaded"]
     result = report.read(text, machine, core.B.catalogue, likely)  # waits for the network, so the other screens must not wait for it
     if result["ok"]:
         with core.lock:
+            if (req["status"] != "on_site" or len(req["visits"]) != visit
+                    or req["report_revision"] != revision):
+                return dict(ok=False, reason="stale_report")
             core.heard(req, result)
             core._note("ai", "read_report", req)
     return result
