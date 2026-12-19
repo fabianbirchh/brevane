@@ -309,7 +309,7 @@ def office():
     order = dict(on_the_way=0, on_site=1, assigned=2)
     today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
     return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live], counts=counts, today=[brief(r) for r in today],
-                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY,
+                billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY, earn=EARN,
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
 
 
@@ -341,6 +341,33 @@ LATE = _late_invoices()
 LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), at_risk=round(sum(x["at_risk"] for x in LATE)),
                     steps=dict(Counter(x["step"] for x in LATE)), person=dict(Counter(x["step"] for x in LATE if x["person"])), top=LATE[:12],
                     never=sum(not x["reminders"] for x in LATE), on=NOW.date().isoformat(), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
+
+
+def _earn():
+    """Money already earned and not billed, and customers who would have paid less with a contract (app/revenue.py, app/rules.py)."""
+    name = lambda ref: customers.get(ref, {}).get("name", ref)
+    watch = revenue.billing_watch(NOW.date())
+    unbilled = dict(count=len(watch), total=round(sum(w["amount_ht"] for w in watch)), late=sum(w["late"] for w in watch),
+                    late_total=round(sum(w["amount_ht"] for w in watch if w["late"])), soon=sum(w["days_left"] <= 7 for w in watch),
+                    soon_total=round(sum(w["amount_ht"] for w in watch if w["days_left"] <= 7)), limit=revenue.LIMIT_DAYS,
+                    top=[dict(visit=w["visit"], site=w["site"], customer=name(w["client"]), day=w["day"].isoformat(), amount=w["amount_ht"],
+                              days_left=w["days_left"], source=w["source"]) for w in watch[:12]])
+    prospects = [p for p in rules.contract_prospects() if p["best"]]
+    last = {}
+    for v in revenue._visits():
+        if v["type"] == "depannage" and v["day"] <= B.TODAY and v["day"] > last.get(v["client"], {"day": date.min})["day"]:
+            last[v["client"]] = v
+    top = []
+    for p in prospects[:8]:
+        footer = revenue.invoice_footer(last[p["client"]], on=B.TODAY) if p["client"] in last else None  # same 12 months as the row
+        top.append(dict(customer=name(p["client"]), machines=p["machines"], breakdowns=p["breakdowns"], paid=p["paid_ht"], tier=p["best"]["tier"],
+                        fee=p["best"]["fee"], total=p["best"]["total"], saving=p["best"]["saving"], footer=footer and footer["text"]))
+    offers = dict(count=len(prospects), saving=round(sum(p["best"]["saving"] for p in prospects)), fees=round(sum(p["best"]["fee"] for p in prospects)),
+                  tiers=dict(Counter(p["best"]["tier"] for p in prospects)), top=top, source=p["source"] if prospects else "")
+    return dict(unbilled=unbilled, offers=offers)
+
+
+EARN = _earn()
 
 
 def _allocate():
