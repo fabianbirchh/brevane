@@ -4,7 +4,7 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
-  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, call: null,
+  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, call: null,
 };
 function newForm() { return { step: 1, machine: null, code: null, text: '', guess: undefined, priority: null, days: [], slots: [] }; }
 
@@ -296,8 +296,6 @@ function announce(r) {
 }
 
 // --- Office
-const followCard = (r) => `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${r.status === 'paid' ? 'ok' : r.status === 'invoiced' || r.status === 'done' ? 'wait' : r.status === 'on_the_way' ? 'now' : ''}">${T(...STATUS[r.status])}</span></div>
-    <p class="faint">${machine(r.machine)}${r.tech ? '<br>' + h(r.tech.name) : ''}${r.eta && r.status === 'on_the_way' ? ', ' + T('arrivée vers ', 'arriving at about ') + hour(r.eta) : ''}</p>${track(r)}</article>`;
 const table = (head, rows) => `<div class="table-wrap"><table class="table"><thead><tr>${head.map((x) => `<th${x.startsWith('>') ? ' class="r"' : ''}>${x.replace(/^>/, '')}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 
 function viewOffice() {
@@ -344,18 +342,27 @@ function dispatchTools(o) {
   return `<section class="stack"><button class="fold" data-act="tools" aria-expanded="${!!S.tools}">${T('Réglages des tournées', 'Dispatch settings')}<span class="faint">${o.dispatch && o.dispatch.auto ? T('affectation automatique', 'automatic dispatch is on') : T('le bureau valide chaque visite', 'the office approves every visit')}</span></button>
     ${S.tools ? liveDispatch.settings(o.dispatch) : ''}</section>`;
 }
+// Today's visits: one list, seen by where each visit is. A search looks in all of them.
 function officeVisits(o) {
-  const q = S.vq.trim().toLowerCase();
-  const rows = o.today.filter((r) => (!S.vsite || r.site === S.vsite) && (!q || `${r.customer} ${r.tech || ''} ${r.city}`.toLowerCase().includes(q)));
-  const state = (r) => r.status === 'on_the_way' ? `<span class="tag now">${T('En route, arrivée vers ', 'En route, arriving at about ')}${hour(r.eta)}</span>`
-    : r.status === 'on_site' ? `<span class="tag wait">${T('Sur place', 'On site')}</span>` : r.waiting ? `<span class="tag">${T('Attend une pièce', 'Waiting for a part')}</span>` : `<span class="tag">${T('Planifiée', 'Scheduled')}</span>`;
-  const site = (k, label) => `<button class="chip" aria-pressed="${S.vsite === k}" data-act="site" data-site="${k || ''}">${label}</button>`;
-  return `${o.live.length ? `<section class="stack"><div><h2>${T('Demandes envoyées avec Sitôt', 'Requests sent through Sitôt')}</h2><p class="hint">${T('De la visite au paiement.', 'From the visit to the payment.')}</p></div><div class="two">${o.live.map(followCard).join('')}</div></section>` : ''}
-    <section class="stack"><div><h2>${T('Visites d’aujourd’hui', 'Today’s visits')}</h2><p class="hint">${T('Un client appelle pour savoir quand vient le technicien ? Cherchez-le ici.', 'A customer calls to ask when the technician is coming? Find them here.')}</p></div>
-      <div class="tools"><input type="search" id="vq" placeholder="${T('Client, ville ou technicien', 'Customer, town or technician')}" value="${h(S.vq)}">${site(null, T('Les deux agences', 'Both sites'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div>
-      ${rows.length ? table([T('Créneau', 'Slot'), T('Client', 'Customer'), T('Machine', 'Machine'), T('Technicien', 'Technician'), T('État', 'Status')],
-        rows.map((r) => `<tr><td class="nw">${slot(r.slot)}</td><td><strong>${h(r.customer)}</strong><br><span class="faint">${h(r.city)}</span></td><td>${machine(r.machine)}<br><span class="faint">${symptom(r)}</span></td><td>${h(r.tech || '')}</td><td>${state(r)}</td></tr>`))
-        : `<div class="empty">${T('Aucune visite ne correspond.', 'No visit matches.')}</div>`}</section>`;
+  const q = S.vq.trim().toLowerCase(), now = S.meta.now, today = now.slice(0, 10), clock = now.slice(11, 16), ours = new Set(o.live.map((r) => r.id));
+  const rows = [...o.live.map((r) => ({ ...r, customer: r.customer.name, city: r.customer.city, tech: r.tech && r.tech.name, isNew: true })), ...o.today.filter((r) => !ours.has(r.id))]
+    .filter((r) => (!S.vsite || r.site === S.vsite) && (!q || `${r.customer} ${r.tech || ''} ${r.city}`.toLowerCase().includes(q)));
+  const day = (r) => (r.day ? r.day.slice(0, 10) : today);
+  const where = (r) => ['on_the_way', 'on_site'].includes(r.status) ? 'now' : r.status !== 'assigned' ? 'done' : day(r) === today && r.slot.slice(0, 5) < clock ? 'wait' : 'next';
+  const tabs = [['wait', T('Pas commencées', 'Not started')], ['now', T('En cours', 'In progress')], ['next', T('Plus tard', 'Later')], ['done', T('Terminées', 'Done')]]
+    .map(([key, label]) => ({ key, label, rows: rows.filter((r) => where(r) === key) })).filter((t) => t.key !== 'done' || t.rows.length);
+  const tab = tabs.find((t) => t.key === S.vtab) || tabs.find((t) => t.rows.length) || tabs[0];
+  const when = (r) => `${day(r) === today ? '' : dayName(r.day) + ', '}${slot(r.slot)}`;
+  const state = (r) => ({ wait: () => `<span class="where wait">${T('Attendu avant ', 'Expected before ')}${r.slot.slice(6)}</span>`,
+    now: () => r.status === 'on_the_way' ? `<span class="where wait">${T('Arrive vers ', 'Arriving at about ')}${hour(r.eta)}</span>` : `<span class="where ok">${T(...STATUS.on_site)}</span>`,
+    next: () => '', done: () => `<span class="where ${r.status === 'paid' ? 'ok' : 'wait'}">${T(...STATUS[r.status])}</span>` })[where(r)]();
+  const row = (r) => `<div class="vrow"><span class="num">${r.slot ? when(r) : ''}</span><span><strong>${h(r.customer)}</strong>${r.isNew ? ` <span class="tag">${T('Nouvelle', 'New')}</span>` : ''}<br><span class="faint">${h(r.city)} · ${machine(r.machine)}</span></span><span>${h(r.tech || '')}</span><span class="vstate">${state(r)}</span></div>`;
+  const list = (q ? tabs.flatMap((t) => t.rows) : tab.rows).slice().sort((a, b) => (!!b.isNew - !!a.isNew) || when(a).localeCompare(when(b)));
+  const site = (k, label) => `<button aria-pressed="${S.vsite === k}" data-act="site" data-site="${k || ''}">${label}</button>`;
+  return `<section class="stack"><div class="between vhead"><h2>${T('Visites d’aujourd’hui', 'Today’s visits')}</h2><input type="search" id="vq" placeholder="${T('Client, ville ou technicien', 'Customer, town or technician')}" value="${h(S.vq)}"></div>
+    <div class="between vhead"><div class="segment">${tabs.map((t) => `<button aria-pressed="${!q && t === tab}" data-act="vtab" data-key="${t.key}">${t.label} <span class="num">${t.rows.length}</span></button>`).join('')}</div>
+      <div class="segment">${site(null, T('Toutes', 'All'))}${site('PARIS', 'Paris')}${site('LYON', 'Lyon')}</div></div>
+    ${list.length ? `<div class="card vlist">${list.map(row).join('')}</div>` : `<div class="empty">${q ? T('Aucune visite ne correspond.', 'No visit matches.') : T('Aucune visite ici.', 'No visits here.')}</div>`}</section>`;
 }
 function officeParts(o, found) {
   const rows = [...found, ...o.stuck.filter((r) => !r.found)];
@@ -729,6 +736,7 @@ const ACTIONS = {
   endcall: () => { S.call = null; S.form = newForm(); },
   caller: async (d) => { S.call.mine = await api('/api/customers/' + d.ref); },
   site: (d) => { S.vsite = d.site || null; },
+  vtab: (d) => { S.vtab = d.key; S.vq = ''; },
   approve: (d) => post(d.id, 'invoice'),
   ...liveDispatch.actions,
   fixpart: (d) => fix(d, (v) => { v.used = v.used.some((p) => p.ref === d.ref) ? v.used.filter((p) => p.ref !== d.ref) : [...v.used, { ref: d.ref, qty: (v.missing.find((n) => n.refs.includes(d.ref)) || {}).qty || 1 }]; }),
