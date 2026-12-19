@@ -129,6 +129,23 @@ Last 12 months, to 30 November 2026. [figures.md](docs/figures.md) explains how 
 
 In the week of 1 December, 43 visits are waiting for a part. For **29 of them, the part is already in a Brévane warehouse or van** ([evidence](docs/evidence.md)).
 
+## What it is worth
+
+Estimates on synthetic data. Each line shows its formula; [pitch.md](docs/pitch.md) has the sources and what we do not claim.
+
+| What | A year | How it is calculated |
+|---|---|---|
+| Work done and never invoiced | €203,001 | €48,704 Paris visits + €82,087 Lyon visits + €72,210 Lyon parts not charged |
+| Lyon overcharges we would also correct | −€47,697 | 320 invoices sent by mistake to contract customers |
+| Sitôt licence | −€29,016 | 62 technicians × €39 × 12 months |
+| **Net gain if all of it is caught** | **€126,288** | Break-even when 38% is caught: (47,697 + 29,016) / 203,001 |
+| Return visits avoided, at most | 1,475 visits, about 2,300 hours | 4,031 stalled breakdowns × 36.6% with the part predicted and in stock × 1.55 h |
+| Kilometres, keeping the same technician | 32% fewer | 2,649 km against 3,871 km, one week, straight-line estimate |
+
+Not everything will be caught: Paris already has an app and still loses €48,704 a year. So the [offer](docs/proposal/sitot-proposal.pdf) is priced on results: a 90-day pilot in Lyon, where €154,297 of the €203,001 is, for €4,900 due only if it recovers that much.
+
+Hours matter more than their price here: Brévane cannot hire, and the repair still has to be done, so we do not turn the 2,300 hours into euros. The lines above must not be added up.
+
 ## Which part will be missing?
 
 **From one sentence by the customer and the machine it is about, our own model suggests the right type of part 95% of the time, and the exact reference 71%.**
