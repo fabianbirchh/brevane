@@ -38,21 +38,51 @@ Last 12 months, to 30 November 2026.
 
 ## How we work with AI
 
+### How we built it
+
 ```mermaid
 flowchart TD
-  RAW["Brévane data room<br>20 exports, 15 interviews, 13 memos"] --> READ["Claude Code reads interviews and rules"]
-  RAW --> CODE["Python scripts<br>load Paris and Lyon, apply price rules"]
-  READ --> CODE
-  CODE --> CHECK{"Does our price match<br>the real invoices?"}
-  CHECK -- "No: review the rule" --> CODE
-  CHECK -- "Yes: 98% Paris, 90% Lyon" --> FACTS["Figures and case guide"]
-  FACTS --> TEAM["Team picks the problem<br>and the idea"]
-  TEAM --> TEST{"Does it work on visits<br>it has not seen?"}
-  TEST -- "No: drop the claim" --> TEAM
-  TEST -- "Yes: 71% of missing parts" --> PLAN["Plan"]
+  RAW["Brévane data room<br>20 exports, 15 interviews, 13 memos"] --> READ["RESEARCH<br>Claude Code reads interviews and rules,<br>writes Python that loads both sites"]
+  READ --> CHECK{"Does our price match<br>the real invoices?"}
+  CHECK -- "No: review the rule" --> READ
+  CHECK -- "Yes: 98% Paris, 90% Lyon" --> PICK(["Fabian and Pau pick<br>the problem and the idea"])
+  PICK --> TEST{"Does it work on visits<br>it has not seen?"}
+  TEST -- "No: drop the claim" --> PICK
+  TEST -- "Yes: missing part in our top 3, 71%" --> PLAN["ARCHITECTURE<br>One plan with the API and<br>who owns each file"]
+  PLAN --> F["FABIAN + Claude Code<br>screens, server, report reader,<br>invoice export"]
+  PLAN --> P["PAU + Claude Code<br>who goes, distances,<br>replay of the December schedule"]
+  F --> QA{"QA<br>Full path in a browser, Paris and Lyon.<br>Report reader tried on past reports"}
+  P --> QA
+  QA -- "Fails: fix" --> F
+  QA -- "Works: push to main" --> LIVE["DEPLOYMENT<br>Render publishes each push"]
 ```
 
-Claude reads and writes. Code calculates every number. This chart covers the work so far and will grow with the build.
+Rounded box: people decide. Diamonds: a check that can send the work back.
+
+| Model | Where | Used for |
+|---|---|---|
+| Claude Opus 5.5 | Claude Code | Loading the data and the figures, the dispatcher, the report reader, the invoice export |
+| Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
+| Claude Haiku 5.5 | Inside the app | Reading the technician's report. It is a short text with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
+
+Each commit names the model that helped write it.
+
+### What AI does inside the app
+
+```mermaid
+flowchart LR
+  C(["Customer<br>reports a breakdown"]) --> S["Code: likely fault and parts,<br>learned from past visits"]
+  S --> D["Code: who can go,<br>by distance, part and workload"]
+  D --> O(["Office<br>confirms who goes"])
+  O --> T(["Technician<br>says what they did"])
+  T --> H["Claude Haiku 5.5: sentence to<br>parts, minutes and outcome"]
+  H --> K["Code: is each part<br>in the catalogue?"]
+  K --> T2(["Technician<br>corrects and confirms"])
+  T2 --> I["Code: invoice from<br>contract and price list"]
+  I --> Y(["Customer<br>says if it works"])
+```
+
+Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons.
 
 ## Reproduce the figures
 
