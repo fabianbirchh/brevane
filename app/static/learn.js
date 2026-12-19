@@ -115,6 +115,7 @@ function viewLearn() {
     ${done ? `${learnTrust(d)}<section class="stack"><div><h2>${T('Appris aujourd’hui dans l’application', 'Learned today in the app')}</h2><p class="hint">${T('Ce que chaque visite clôturée vient de changer. Si le client dit que c’est toujours en panne, le modèle l’oublie et apprend de la visite qui répare.', 'What each closed visit has just changed. If the customer says it is still broken, the model forgets it and learns from the visit that fixes it.')}</p></div>
       ${d.live.length ? `<div class="two">${d.live.slice().reverse().map(learnLive).join('')}</div>` : `<p class="empty">${T('Clôturez un dépannage côté technicien : il apparaît ici.', 'Close a breakdown on the technician screen and it shows up here.')}</p>`}</section>
     <section class="stack"><div><h2>${T('Des pannes réelles de', 'Real breakdowns from')} ${h(monthName(now.month))}</h2><p class="hint">${T('Choisies : deux qu’il a trouvées et une qu’il a ratée.', 'Picked by us: two it found and one it missed.')}</p></div><div class="two">${now.examples.map(learnCase).join('')}</div></section>` : ''}
+    ${scenarios.panel()}
     <p class="faint foot">${T('Calculé par le serveur à son démarrage, sur les données synthétiques fournies. Le modèle propose, le technicien décide. Deux pannes sur trois ne demandent aucune pièce.', 'Worked out by the server when it starts, on the synthetic data provided. The model suggests, the technician decides. Two breakdowns in three need no part at all.')}</p>
   </div>`;
 }
