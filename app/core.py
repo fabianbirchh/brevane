@@ -1,0 +1,332 @@
+"""What the app knows and what each person can do in it.
+
+Loads the organisers' exports once, trains the two models on the past visits, and keeps the live requests
+in memory. The 190 visits of the real schedule of 1-5 December are the starting state. The clock is frozen
+at the moment that schedule was exported, and the screens say so.
+
+Standard library only. Prices and contract rules come from analysis/brevane.py.
+"""
+import math
+import sys
+import threading
+from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "analysis"))
+
+import brevane as B  # noqa: E402
+from dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
+from parts import PartsModel  # noqa: E402
+from symptoms import SymptomClassifier  # noqa: E402
+
+NOW = datetime(2026, 12, 1, 9, 30)  # when interventions_planifiees.csv was exported
+DAYS = [date(2026, 12, d) for d in range(1, 6)]
+USUAL_TRIP_MIN = 43  # median trip recorded in Paris over 12 months (docs/evidence.md)
+SITE = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
+SCHEDULE_STATUS = {"planifiee": "assigned", "en_cours": "on_site", "en_attente_piece": "assigned"}
+lock = threading.Lock()
+
+# --- Reference data
+customers = {}
+for r in B.table("crm/clients_idf_sellsy.csv"):
+    customers[r["id_client"]] = dict(ref=r["id_client"], name=r["raison_sociale"], address=r["adresse"], postcode=r["code_postal"], city=r["ville"], site="PARIS")
+for r in B.table("crm/clients_lyon_ebp.csv"):
+    customers[r["Code"]] = dict(ref=r["Code"], name=r["Nom"], address=r["Adresse 1"], postcode=r["CP"], city=r["Ville"], site="LYON")
+machines_of = defaultdict(list)
+for m in B.machines.values():
+    machines_of[m["client_ref"]].append(m["equipement_id"])
+warehouse = {r["ref"]: {"PARIS": int(r["stock_gennevilliers"]), "LYON": int(r["stock_venissieux"])} for r in B.table("stock/stock_magasins.csv")}
+dispatcher = Dispatcher(schedule=True)
+
+# --- The two models, trained on every finished breakdown on a known machine
+classifier, parts_model = SymptomClassifier(), PartsModel()
+codes_of = defaultdict(Counter)  # machine type -> fault codes seen on it
+
+
+def _train():
+    paris = [(r["equipement_id"], r["symptome_client"], r["code_panne"], r["compte_rendu"]) for r in B.table("interventions/interventions_idf.csv")
+             if r["type"] == "depannage" and r["statut"] == "terminee"]
+    lyon = [(r["Matériel"], r["Panne signalée"], "", r["Observations"]) for r in B.table("interventions/interventions_lyon.csv")
+            if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
+    cases = [(B.machines[m], text, code if code not in ("", "AUTRE") else None, report) for m, text, code, report in paris + lyon if m in B.machines]
+    for m, text, code, _ in cases:
+        if code:
+            classifier.learn(text, m["type"], code)
+            codes_of[m["type"]][code] += 1
+    for m, text, code, report in cases:
+        part = next((p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue), None)
+        parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], part)
+    return len(cases)
+
+
+TRAINED_ON = _train()
+
+# --- Live state
+requests = {}
+log = []
+_counter = [0]
+
+
+def _note(who, action, req, **more):
+    log.append(dict(at=NOW.isoformat(), who=who, action=action, request=req["id"], customer=customers.get(req["client"], {}).get("name", ""), **more))
+
+
+def _seed():
+    """The real schedule becomes the starting requests. The dispatcher has already booked them."""
+    for r in B.table("interventions/interventions_planifiees.csv"):
+        on = date.fromisoformat(r["date_prevue"])
+        requests[r["planif_id"]] = dict(
+            id=r["planif_id"], site=SITE[r["agence"]], client=r["client_ref"], machine=r["equipement_id"], kind=r["type"],
+            priority=r["priorite"] or "P2", code=None, text="", requested=NOW, plan=B.coverage(r["client_ref"], r["equipement_id"], on),
+            status=SCHEDULE_STATUS[r["statut"]], tech=r["technicien"], day=on, slot=r["creneau_prevu"], need=r["piece_attendue"] or None,
+            waiting=r["statut"] == "en_attente_piece", note=r["notes_dispatch"], origin=r["intervention_origine"] or None,
+            source="interventions/interventions_planifiees.csv", days=[], slots=[], visits=[], eta=None, works=None, loaded=[])
+
+
+_seed()
+
+
+# --- Parts
+def where(ref, site, tech=None):
+    """Every place inside the company that holds this part, nearest first."""
+    places = []
+    if tech and dispatcher.van[tech].get(ref, 0) > 0:
+        places.append(dict(place="van", qty=dispatcher.van[tech][ref]))
+    if warehouse.get(ref, {}).get(site, 0) > 0:
+        places.append(dict(place="warehouse", qty=warehouse[ref][site]))
+    others = [t for t, van in dispatcher.van.items() if t != tech and van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == site]
+    if others:
+        places.append(dict(place="colleague", qty=sum(dispatcher.van[t][ref] for t in others), vans=len(others), who=[dispatcher.techs[t]["name"] for t in others[:3]]))
+    other = "LYON" if site == "PARIS" else "PARIS"
+    if warehouse.get(ref, {}).get(other, 0) > 0:
+        places.append(dict(place="other_site", qty=warehouse[ref][other]))
+    far = [t for t, van in dispatcher.van.items() if van.get(ref, 0) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == other]
+    if far:
+        places.append(dict(place="other_site_van", qty=sum(dispatcher.van[t][ref] for t in far)))
+    return places
+
+
+def likely_parts(req):
+    """(reference, probability). A return visit already knows its part."""
+    if req["need"]:
+        return [(req["need"], 1.0)]
+    m = B.machines.get(req["machine"])
+    if not m:
+        return []
+    return parts_model.suggest(req["code"], m["type"], m["marque"], 3)
+
+
+# --- Invoice
+def invoice(site, kind, plan, minutes, used):
+    """Lines of one visit under the contract and the price list, each with the price it would have without a contract."""
+    callout, hourly, _ = B.RATES[site]
+    hours = max(1, math.ceil(max(minutes, 0) / 30) / 2)  # per started half hour, one hour minimum
+    lines = []
+    if kind == "depannage":
+        lines.append(dict(what="callout", list=callout, amount=0 if plan else callout))
+        lines.append(dict(what="labour", hours=hours, rate=hourly, list=hours * hourly, amount=hours * hourly if plan in ("", "Essentiel") else 0))
+    else:  # a return visit never bills the call-out again; labour only without a contract
+        lines.append(dict(what="callout", list=callout, amount=0, again=True))
+        lines.append(dict(what="labour", hours=hours, rate=hourly, list=hours * hourly, amount=0 if plan else hours * hourly, again=bool(plan)))
+    for ref, qty in used:
+        price = (B.number(B.catalogue[ref]["prix_vente_ht"]) if ref in B.catalogue else 0) * qty
+        lines.append(dict(what="part", ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), qty=qty, list=price, amount=0 if plan == "Premium" else price))
+    total = round(sum(x["amount"] for x in lines), 2)
+    check = B.amount_due(dict(site=site, type=kind, plan=plan, status="terminee", minutes=minutes, parts=used))
+    doubts = []
+    if abs(total - check) > 0.01:
+        doubts.append("total")
+    if minutes <= 0 or minutes > 480:
+        doubts.append("duration")
+    if any(ref not in B.catalogue for ref, _ in used):
+        doubts.append("unknown_part")
+    return dict(lines=lines, total=total, plan=plan, due=(NOW.date() + timedelta(days=30)).isoformat(), doubts=doubts,
+                status="to_review" if doubts else "ready", source="documents/conditions_contrats_2026.md, documents/grille_tarifaire_2026.md")
+
+
+# --- What each screen reads
+def _for_dispatch(req):
+    return dict(id=req["id"], site=req["site"], client=req["client"], label=customers.get(req["client"], {}).get("name", ""), machine=req["machine"],
+                priority=req["priority"], requested=req["requested"], plan=req["plan"], parts=likely_parts(req),
+                origin_tech=req["visits"][-1]["tech"] if req["visits"] else None, slots=req["slots"] or None, source="app")
+
+
+def proposals(req):
+    days = [d for d in DAYS if not req["days"] or d in req["days"]]
+    return [dict(tech=c["tech"], name=c["name"], level=dispatcher.techs[c["tech"]]["level"], day=c["day"].isoformat(), slot=c["slot"],
+                 score=round(c["score"]), km=None if c["km"] is None else round(c["km"]), on_time=c["on_time"], reasons=c["reasons"])
+            for c in dispatcher.candidates(_for_dispatch(req), days, top=3, now=NOW)]
+
+
+def view(req, full=False):
+    m = B.machines.get(req["machine"], {})
+    limit, promise = deadline(req["requested"], req["plan"], req["priority"])
+    tech = dispatcher.techs.get(req["tech"]) if req["tech"] else None
+    out = dict(
+        id=req["id"], site=req["site"], kind=req["kind"], priority=req["priority"], status=req["status"], plan=req["plan"], code=req["code"],
+        text=req["text"], customer=customers.get(req["client"], dict(ref=req["client"], name=req["client"])),
+        machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
+        tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
+        eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
+        deadline=limit.isoformat(), promise=promise, works=req["works"], visits=req["visits"], loaded=req["loaded"],
+        parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
+    if full and req["status"] in ("received", "waiting_part"):
+        out["proposals"] = proposals(req)
+    return out
+
+
+def customer_view(ref):
+    c = customers[ref]
+    mine = []
+    for mid in machines_of[ref]:
+        m = B.machines[mid]
+        mine.append(dict(id=mid, type=m["type"], brand=m["marque"], model=m["modele"], where=m["localisation"],
+                         plan=B.active_plan(m["contrat_id"], NOW.date()), codes=[k for k, _ in codes_of[m["type"]].most_common()]))
+    return dict(customer=c, machines=mine, requests=[view(r) for r in requests.values() if r["client"] == ref])
+
+
+def examples():
+    """A few real customers of each site with different contracts, to enter without typing."""
+    out, seen = [], set()
+    for ref, c in customers.items():
+        plans = {B.active_plan(B.machines[m]["contrat_id"], NOW.date()) for m in machines_of[ref]}
+        key = (c["site"], "Premium" if "Premium" in plans else "Confort" if "Confort" in plans else "Essentiel" if "Essentiel" in plans else "")
+        if key not in seen and 2 <= len(machines_of[ref]) <= 8 and ref in dispatcher.geo:
+            seen.add(key)
+            out.append(dict(c, plan=key[1], machines=len(machines_of[ref])))
+    return sorted(out, key=lambda c: (c["site"] != "PARIS", c["plan"]))
+
+
+def search(text):
+    text = text.lower().strip()
+    return [dict(c, machines=len(machines_of[ref])) for ref, c in customers.items() if text in c["name"].lower() and machines_of[ref]][:8] if len(text) >= 2 else []
+
+
+def technicians():
+    today = Counter(r["tech"] for r in requests.values() if r["tech"] and r["day"] == NOW.date())
+    return sorted((dict(id=t["id"], name=t["name"], site=t["site"], level=t["level"], visits=today[t["id"]]) for t in dispatcher.techs.values()),
+                  key=lambda t: (-t["visits"], t["name"]))
+
+
+def day_of(tech):
+    """The technician's open visits, today first and then the days ahead."""
+    order = {s: i for i, s in enumerate(SLOTS)}
+    mine = [r for r in requests.values() if r["tech"] == tech and r["day"] >= NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
+    return [view(r) for r in sorted(mine, key=lambda r: (r["day"], order.get(r["slot"], 9)))]
+
+
+def office():
+    waiting = [r for r in requests.values() if r["status"] in ("received", "waiting_part")]
+    for r in waiting:
+        r["deadline_"], _ = deadline(r["requested"], r["plan"], r["priority"])
+    queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
+    live = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part")]
+    return dict(queue=[view(r, full=True) for r in queue], live=[view(r) for r in live],
+                stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
+
+
+def awaited():
+    """Visits waiting for a part, and where one unit can be taken. Each unit is handed out once, most urgent first."""
+    taken, out = Counter(), []
+    stuck = sorted((r for r in requests.values() if r["waiting"] and r["need"]), key=lambda r: (r["priority"], r["day"]))
+    for r in stuck:
+        v = view(r)
+        v["found"] = None
+        for w in where(r["need"], r["site"], r["tech"]):
+            key = (w["place"], r["need"], r["site"], r["tech"] if w["place"] == "van" else "")
+            if taken[key] < w["qty"]:
+                taken[key] += 1
+                v["found"] = w
+                break
+        out.append(v)
+    return out
+
+
+# --- What each person does
+def create(client, machine, code, text, priority, days, slots, by="customer"):
+    m = B.machines[machine]
+    if not code:
+        code = classifier.classify(text, m["type"])
+    _counter[0] += 1
+    req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
+               code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,
+               need=None, waiting=False, note="", origin=None, source="app", days=[date.fromisoformat(d) for d in days], slots=list(slots),
+               visits=[], eta=None, works=None, loaded=[])
+    requests[req["id"]] = req
+    _note(by, "created", req, code=code, priority=priority)
+    return req
+
+
+def assign(req, tech, day, slot):
+    on = date.fromisoformat(day)
+    dispatcher.book(tech, on, slot, dict(id=req["id"], client=req["client"], label=customers[req["client"]]["name"], source="app"))
+    req.update(tech=tech, day=on, slot=slot, status="assigned", eta=None)
+    _note("office", "assigned", req, tech=dispatcher.techs[tech]["name"], day=day, slot=slot)
+
+
+def load(req, ref):
+    if ref in B.catalogue and ref not in req["loaded"]:
+        req["loaded"].append(ref)
+        _note("technician", "loaded", req, part=ref)
+
+
+def travel(req, action, minutes=USUAL_TRIP_MIN):
+    if action == "leave":
+        req.update(status="on_the_way", eta=NOW + timedelta(minutes=int(minutes)))
+        _note("technician", "on_the_way", req, minutes=int(minutes))
+    else:
+        req.update(status="on_site", eta=None)
+        _note("technician", "arrived", req)
+
+
+def close(req, outcome, used, minutes):
+    """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
+    m = B.machines.get(req["machine"])
+    used = [(ref, float(qty)) for ref, qty in used]
+    first = used[0][0] if used else None
+    learned = None
+    if m and req["kind"] == "depannage" and req["code"]:  # without a known symptom there is nothing sound to learn
+        before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
+        parts_model.learn(req["code"], m["type"], m["marque"], first)
+        after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
+        learned = [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+    fixed = outcome == "resolu"
+    bill = invoice(req["site"], req["kind"], req["plan"], int(minutes), used if fixed else [])
+    req["visits"].append(dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
+                              used=[dict(ref=ref, qty=qty) for ref, qty in used], invoice=bill, learned=learned))
+    dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
+    _note("technician", "closed", req, outcome=outcome, total=bill["total"])
+    if fixed:
+        req.update(status="done", waiting=False)
+    else:  # comes back to the office as a return visit; if a part is missing we already know which
+        req.update(status="waiting_part" if first else "received", kind="revisite", need=first, tech=None, day=None, slot=None, days=[], slots=[], eta=None)
+    return req
+
+
+def confirm(req, works):
+    req["works"] = bool(works)
+    if works:
+        req["status"] = "invoiced"
+        _note("customer", "confirmed", req)
+    else:
+        req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[])
+        _note("customer", "still_broken", req)
+
+
+def approve(req):
+    for v in req["visits"]:
+        v["invoice"]["status"] = "ready"
+    _note("office", "approved", req)
+
+
+def paid(req):
+    req["status"] = "paid"
+    _note("office", "paid", req)
+
+
+def meta():
+    return dict(now=NOW.isoformat(), days=[d.isoformat() for d in DAYS], slots=SLOTS, usual_trip=USUAL_TRIP_MIN, trained_on=TRAINED_ON,
+                scheduled=sum(r["source"] != "app" for r in requests.values()),
+                catalogue=[dict(ref=ref, name=r["libelle"]) for ref, r in B.catalogue.items()])

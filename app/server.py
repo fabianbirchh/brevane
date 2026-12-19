@@ -1,0 +1,105 @@
+"""Serves the three screens and the JSON API. Standard library only.
+
+    python3 app/server.py        then open port 8000 in the browser
+"""
+import json
+import os
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import core
+
+STATIC = Path(__file__).resolve().parent / "static"
+TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
+
+
+def get(path, query):
+    if path == "/api/meta":
+        return core.meta()
+    if path == "/api/customers":
+        return core.search(query["q"][0]) if "q" in query else core.examples()
+    if m := re.fullmatch(r"/api/customers/([^/]+)", path):
+        return core.customer_view(m[1])
+    if path == "/api/office":
+        return core.office()
+    if path == "/api/technicians":
+        return core.technicians()
+    if m := re.fullmatch(r"/api/technicians/([^/]+)/day", path):
+        return core.day_of(m[1])
+    if m := re.fullmatch(r"/api/requests/([^/]+)", path):
+        return core.view(core.requests[m[1]], full=True)
+    raise KeyError(path)
+
+
+def post(path, body):
+    if path == "/api/requests":
+        req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
+                          body.get("days", []), body.get("slots", []), body.get("by", "customer"))
+        return core.view(req, full=True)
+    m = re.fullmatch(r"/api/requests/([^/]+)/(\w+)", path)
+    if not m:
+        raise KeyError(path)
+    req, action = core.requests[m[1]], m[2]
+    if action == "assign":
+        core.assign(req, body["tech"], body["day"], body["slot"])
+    elif action == "parts":
+        core.load(req, body["ref"])
+    elif action == "travel":
+        core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN))
+    elif action == "close":
+        core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"])
+    elif action == "confirm":
+        core.confirm(req, body["works"])
+    elif action == "invoice":
+        core.approve(req)
+    elif action == "paid":
+        core.paid(req)
+    else:
+        raise KeyError(path)
+    return core.view(req, full=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def _send(self, status, body, kind="application/json; charset=utf-8"):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _api(self, work):
+        try:
+            with core.lock:
+                result = work()
+            self._send(200, json.dumps(result, ensure_ascii=False).encode())
+        except KeyError as e:
+            self._send(404, json.dumps(dict(error=f"not found: {e}")).encode())
+        except (ValueError, TypeError) as e:
+            self._send(400, json.dumps(dict(error=str(e))).encode())
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        if url.path.startswith("/api/"):
+            return self._api(lambda: get(url.path, parse_qs(url.query)))
+        name = "index.html" if url.path == "/" else url.path.lstrip("/")
+        file = (STATIC / name).resolve()
+        if STATIC in file.parents and file.is_file():
+            return self._send(200, file.read_bytes(), TYPES.get(file.suffix, "application/octet-stream"))
+        self._send(404, b"Not found", "text/plain")
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(size) or b"{}")
+        self._api(lambda: post(urlparse(self.path).path, body))
+
+    def log_message(self, *args):
+        pass
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8000))
+    print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

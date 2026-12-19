@@ -1,4 +1,4 @@
-# Premier Coup
+# Sitôt
 
 Working name of our product for Brévane.
 
