@@ -47,14 +47,14 @@ Same breakdowns, same information, three parts each. Run `python3 analysis/compa
 
 **We do not claim to beat them.** The neural network is level with ours, inside the margin of error. Claude with the past breakdowns is a little behind, but on 164 of 240 visits (we stopped at our spending limit) and by 8 visits, which is not conclusive. We tried one small network (8 shapes, chosen on earlier months), one LLM and one prompt.
 
-What it does show: **Brévane's own history makes the difference**, and a bigger model adds little on this data. At equal accuracy we chose the one that is free to run, works without a connection and can show the visits behind each answer.
+What it does show: **Brévane's own history makes the difference**, and a bigger model adds little on this data. At equal accuracy we chose the one that is free to run, needs no outside service and can show the visits behind each answer.
 
 ## Is it really learning?
 
 | Check | Result | What it means |
 |---|---|---|
 | Same model, taught with the parts shuffled between breakdowns of the same brand | 27.6% | Its advantage disappears, so it comes from the link between fault and part |
-| Visits whose sentence it had never read for that machine type | 66.7% of 165 | It does not depend on having read the same words |
+| Visits whose sentence it had never read for that machine type | 66.7% of 165 | 95% interval 59.2 to 73.4%. Compare with 71.4% on all visits: new sentences cost it little or nothing here, though these are still synthetic |
 | Learning month by month over 24 months | 71.5% against 63.5% if it had stopped after 3 months | Each month is answered before it is learned (`app/learning.py`) |
 
 ## Do the odds on screen come true?
