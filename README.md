@@ -11,8 +11,12 @@ Kaoly Hackathon, Paris, 19 December 2026.
 
 ## Status
 
-We have read the case and measured the data. The product is not chosen yet.
+The plan is set and the parts model is measured. The app is being built.
 
+**From breakdown to invoice with no phone calls and no paper: the right technician, with the right part.** One web app for three people: the customer reports, the office confirms who goes, the technician knows what to load and the invoice comes out calculated, in Paris and in Lyon.
+
+- [The plan](docs/plan.md)
+- [Evidence that it can work](docs/evidence.md)
 - [What we know about Brévane](docs/understanding-brevane.md)
 - [Every figure and how it is calculated](docs/figures.md)
 - [Submission checklist](docs/submission.md)
@@ -38,7 +42,10 @@ flowchart LR
   CODE --> CHECK{"Does our price match<br>the real invoices?"}
   CHECK -- "No: review the rule" --> CODE
   CHECK -- "Yes: 98% Paris, 90% Lyon" --> FACTS["Figures and case guide"]
-  FACTS --> TEAM["Team picks the problem"]
+  FACTS --> TEAM["Team picks the problem<br>and the idea"]
+  TEAM --> TEST{"Does it work on visits<br>it has not seen?"}
+  TEST -- "No: drop the claim" --> TEAM
+  TEST -- "Yes: 71% of missing parts" --> PLAN["Plan"]
 ```
 
 Claude reads and writes. Code calculates every number. This chart covers the work so far and will grow with the build.
@@ -48,7 +55,8 @@ Claude reads and writes. Code calculates every number. This chart covers the wor
 Python 3.9 or later, no packages to install:
 
 ```bash
-python3 analysis/figures.py
+python3 analysis/figures.py    # the case
+python3 analysis/evidence.py   # tests behind the plan, takes about a minute
 ```
 
 ## Credits

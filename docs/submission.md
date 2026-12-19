@@ -47,10 +47,10 @@ The opening talk also asked teams to sell the product to the CEO during the 3 mi
 ## Before building
 
 - [x] Public GitHub repo
-- [ ] Pau has accepted the repo invitation
+- [x] Pau has accepted the repo invitation
 - [ ] Both of us have read [understanding-brevane.md](understanding-brevane.md)
 - [ ] Both of us are in the same BuilderBase team
-- [ ] Choose the problem and who we solve it for
+- [x] Choose the problem and who we solve it for: [plan.md](plan.md)
 - [ ] Decide whether the app needs an AI model key, and look for sponsor credits first
 - [ ] Deploy an empty first version, so 17:00 brings no surprises
 

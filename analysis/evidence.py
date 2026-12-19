@@ -1,0 +1,156 @@
+"""Measures whether the plan in docs/plan.md can work, and writes the result to docs/evidence.md.
+
+    python3 analysis/evidence.py
+
+The models are tested on visits they have not seen: they learn from everything before 1 June 2026
+and are scored on the six months after.
+"""
+import sys
+from collections import Counter, defaultdict
+from statistics import mean
+
+from brevane import *
+
+sys.path.insert(0, str(DATA.parent / "app"))
+from parts import PartsModel
+from symptoms import SymptomClassifier
+
+CUT = date(2026, 6, 1)
+rows = []
+
+
+def add(group, figure, value, how):
+    rows.append((group, figure, value, how))
+
+
+def n(x):
+    return f"{x:,.0f}"
+
+
+def pct(x):
+    return f"{100 * x:.1f}%"
+
+
+# --- Finished breakdowns on a known machine, both sites, 24 months
+paris = [r for r in table("interventions/interventions_idf.csv") if r["type"] == "depannage" and r["statut"] == "terminee"]
+lyon = [r for r in table("interventions/interventions_lyon.csv") if r["Type"] == "DEP" and r["Etat"] == "TERMINEE"]
+raw = [("PARIS", day(r["debut_intervention"]), r["equipement_id"], r["symptome_client"], r["code_panne"], r["resultat"], r["compte_rendu"]) for r in paris]
+raw += [("LYON", day(r["Date interv"]) or day(r["Date demande"]), r["Matériel"], r["Panne signalée"], "", r["Résultat"].replace(" ", "_"), r["Observations"]) for r in lyon]
+cases = []
+for site, on, machine, text, code, outcome, report in raw:
+    if machine in machines:
+        m = machines[machine]
+        part = next((p for p in PART_REF.findall(report.upper()) if p in catalogue), None)
+        cases.append(dict(site=site, day=on, kind=m["type"], brand=m["marque"], text=text, part=part,
+                          code=code if code not in ("", "AUTRE") else None, stalled=outcome == "piece_a_commander"))
+cases.sort(key=lambda c: c["day"])
+past = [c for c in cases if c["day"] < CUT]
+recent = [c for c in cases if c["day"] >= CUT]
+
+# --- Free text to fault code
+classifier = SymptomClassifier()
+for c in past:
+    if c["code"]:
+        classifier.learn(c["text"], c["kind"], c["code"])
+coded = [c for c in recent if c["code"]]
+add("Customer request", "Free text put in the right fault code, without an AI model", f"{pct(mean(classifier.classify(c['text'], c['kind']) == c['code'] for c in coded))} of {n(len(coded))}",
+    "Paris requests since 1 June 2026 that carry one of the 13 codes. The texts are synthetic and repetitive: real customers will score lower")
+for c in cases:
+    c["symptom"] = c["code"] or classifier.classify(c["text"], c["kind"])
+
+
+# --- Parts
+def trained(history):
+    model = PartsModel()
+    for c in history:
+        model.learn(c["symptom"], c["kind"], c["brand"], c["part"])
+    return model
+
+
+def hit(model, c, top=3):
+    return c["part"] in [p for p, _ in model.suggest(c["symptom"], c["kind"], c["brand"], top)]
+
+
+model = trained(past)
+stalled = [c for c in recent if c["stalled"] and c["part"]]
+add("Parts", "Breakdowns since 1 June 2026 that needed any part", pct(mean(bool(c["part"]) for c in recent)), f"of {n(len(recent))} on a known machine; the rest were fixed with none")
+add("Parts", "Stalled breakdowns used as the test", n(len(stalled)), "the technician left without fixing because a part was missing, and the report names it")
+for top in (1, 3, 5):
+    add("Parts", f"Missing part was among our top {top}", pct(mean(hit(model, c, top) for c in stalled)), "model saw only visits before 1 June 2026")
+for site, name in (("PARIS", "Paris"), ("LYON", "Lyon")):
+    x = [c for c in stalled if c["site"] == site]
+    add("Parts", f"Missing part was among our top 3, {name}", f"{pct(mean(hit(model, c) for c in x))} of {n(len(x))}", "Lyon only counts job sheets that identify the machine")
+by_brand = defaultdict(Counter)
+for c in past:
+    if c["part"]:
+        by_brand[c["brand"]][c["part"]] += 1
+add("Parts", "Comparison: the brand's 3 most used parts", pct(mean(c["part"] in [p for p, _ in by_brand[c["brand"]].most_common(3)] for c in stalled)), "what a fixed kit per brand would achieve")
+curve = []
+for months in (1, 3, 6, 12, 18):
+    start = CUT - timedelta(days=round(30.4 * months))
+    curve.append(f"{months} month{'s' if months > 1 else ''}: {pct(mean(hit(trained([c for c in past if c['day'] >= start]), c) for c in stalled))}")
+add("Parts", "Top 3 hit rate by amount of history", "; ".join(curve), "same test, model trained on the last N months before it")
+monthly = []
+for month in range(6, 12):
+    fresh = trained([c for c in cases if c["day"] < date(2026, month, 1)])
+    monthly += [hit(fresh, c) for c in stalled if c["day"].month == month]
+add("Parts", "Top 3 hit rate when retrained every month", pct(mean(monthly)), "against the frozen model above: the gain is small because 18 months are already learned")
+warehouse = {r["ref"]: {"PARIS": int(r["stock_gennevilliers"]), "LYON": int(r["stock_venissieux"])} for r in table("stock/stock_magasins.csv")}
+hits = [c for c in stalled if hit(model, c)]
+add("Parts", "Correctly predicted parts in stock at the site's own warehouse", pct(mean(warehouse[c["part"]][c["site"]] > 0 for c in hits)), "November 2026 stock count: predicting is not enough, the part must be there")
+add("Parts", "Stalled breakdowns with the part predicted and in stock", pct(sum(warehouse[c["part"]][c["site"]] > 0 for c in hits) / len(stalled)), "upper bound for return visits avoided, if all 3 suggested parts were always loaded")
+
+# --- Parts that visits are waiting for this week
+staff = {r["matricule"]: r for r in table("rh/salaries.csv")}
+site_of = lambda t: "PARIS" if staff[t]["site"] == "Gennevilliers" else "LYON"
+vans = Counter()
+for r in table("stock/stock_vehicules.csv"):
+    vans[(site_of(r["technicien"]), r["ref"])] += int(r["quantite"])
+shelves = Counter({(s, ref): q for ref, stock in warehouse.items() for s, q in stock.items()})
+schedule = table("interventions/interventions_planifiees.csv")
+waiting = sorted((r for r in schedule if r["statut"] == "en_attente_piece"), key=lambda r: (r["priorite"], r["date_prevue"]))
+found = Counter()
+for r in waiting:
+    here = "PARIS" if r["agence"] == "Gennevilliers" else "LYON"
+    there = "LYON" if here == "PARIS" else "PARIS"
+    for place, pool, key in (("own warehouse", shelves, (here, r["piece_attendue"])), ("a van of the same site", vans, (here, r["piece_attendue"])),
+                             ("the other site's warehouse", shelves, (there, r["piece_attendue"])), ("a van of the other site", vans, (there, r["piece_attendue"]))):
+        if pool[key] > 0:
+            pool[key] -= 1  # each unit is handed out once
+            found[place] += 1
+            break
+add("Parts", "Visits waiting for a part, 1-5 December", n(len(waiting)), "status `en_attente_piece`")
+add("Parts", "Of those, the part is already inside the company", n(sum(found.values())), "; ".join(f"{k}: {v}" for k, v in found.most_common()) + ". Stock count of November: a unit may be reserved")
+
+# --- Assigning a technician (Paris: Lyon job sheets carry initials that two pairs of technicians share)
+year = [r for r in paris if r["debut_intervention"] >= "2025-12-01" and r["technicien"] in staff]
+for level in ("senior", "confirmé", "junior"):
+    x = [r["resultat"] for r in year if staff[r["technicien"]]["niveau_technique"] == level]
+    add("Assignment", f"Fixed on the first visit, {level} technicians", f"{pct(mean(o == 'resolu' for o in x))} of {n(len(x))}", f"cause not found: {pct(mean(o == 'non_resolu' for o in x))}. Paris, 12 months")
+postcode = {r["id_client"]: r["code_postal"] for r in table("crm/clients_idf_sellsy.csv")}
+around = defaultdict(set)
+for r in table("interventions/interventions_idf.csv"):
+    if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01":
+        around[(r["debut_intervention"][:10], postcode.get(r["client_ref"]))].add(r["technicien"])
+near = [len(around[(r["debut_intervention"][:10], postcode.get(r["client_ref"]))] - {r["technicien"]}) > 0 for r in year]
+add("Assignment", "Breakdowns with another technician in the same postcode that day", f"{pct(mean(near))} of {n(len(near))}", "Paris, 12 months. We do not know whether that technician was free")
+travel = [int(r["trajet_min"]) for r in table("interventions/interventions_idf.csv") if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01" and r["trajet_min"].strip()]
+add("Assignment", "Travel recorded, Paris", f"{n(sum(travel) / 60)} hours, {mean(travel):.0f} min a visit", "12 months. The minutes do not change with distance in this data, so we cannot promise a saving in minutes. Lyon records no travel")
+per_day = Counter((r["technicien"], r["debut_intervention"][:10]) for r in table("interventions/interventions_idf.csv") if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01")
+add("Assignment", "Visits per technician and day, Paris", f"{mean(per_day.values()):.1f}", "with so few stops, choosing who goes matters more than ordering the stops")
+
+# --- How customers reach Brévane today
+channel = Counter(r["canal"] for r in paris if r["date_demande"] >= "2025-12-01")
+add("Channels", "Paris breakdowns requested on the existing portal", f"{n(channel['portail'])} of {n(sum(channel.values()))}", "; ".join(f"{k}: {v}" for k, v in channel.most_common()))
+channel = Counter(r["Canal"] for r in lyon if day(r["Date demande"]) >= SINCE)
+add("Channels", "Lyon breakdowns requested on the web", f"{n(channel['WEB'])} of {n(sum(channel.values()))}", "; ".join(f"{k}: {v}" for k, v in channel.most_common()))
+reason = Counter(a["motif"] for a in table("telephonie/appels_aircall.csv") if a["date_heure"] >= "2025-12-01" and a["motif"])
+add("Channels", "Calls that report a breakdown or chase a visit", f"{pct((reason['nouvelle_panne'] + reason['suivi_intervention']) / sum(reason.values()))} of {n(sum(reason.values()))}", "calls with a reason noted; these are the two things the customer page does")
+
+text = ["# Evidence behind the plan", "", "Generated by `python3 analysis/evidence.py`. Do not edit by hand.", "",
+        "The models learn from visits before 1 June 2026 and are scored on the six months after, which they have not seen.", ""]
+for group in dict.fromkeys(r[0] for r in rows):
+    text += [f"## {group}", "", "| Figure | Value | How it is measured |", "|---|---|---|"]
+    text += [f"| {f} | {x} | {h} |" for g, f, x, h in rows if g == group] + [""]
+(DATA.parent / "docs" / "evidence.md").write_text("\n".join(text), encoding="utf-8")
+print("\n".join(text))
