@@ -24,11 +24,19 @@ class SymptomClassifier:
         for w in words(text) | {"type:" + kind}:
             self.word[code][w] += 1
 
-    def classify(self, text, kind):
+    def _scores(self, text, kind):
         total = sum(self.count.values())
         seen = words(text) | {"type:" + kind}
+        return {code: math.log(self.count[code] / total) + sum(
+            math.log((self.word[code][w] + 0.3) / (self.count[code] + 1)) for w in seen) for code in self.count}
 
-        def score(code):
-            return math.log(self.count[code] / total) + sum(
-                math.log((self.word[code][w] + 0.3) / (self.count[code] + 1)) for w in seen)
-        return max(self.count, key=score)
+    def classify(self, text, kind):
+        scores = self._scores(text, kind)
+        return max(scores, key=scores.get)
+
+    def guess(self, text, kind):
+        """(code, its probability, whether every word was seen in past requests)."""
+        scores = self._scores(text, kind)
+        best = max(scores, key=scores.get)
+        known = all(any(seen[w] for seen in self.word.values()) for w in words(text))
+        return best, 1 / sum(math.exp(s - scores[best]) for s in scores.values()), known

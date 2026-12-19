@@ -220,7 +220,7 @@ function costLine(t) {
   const pay = billed.length ? T(` À votre charge : ${list(billed)}. Prix hors taxes.`, ` You pay: ${list(billed)}. Prices exclude VAT.`) : T(' Rien à payer pour cette visite.', ' Nothing to pay for this visit.');
   return covered + pay;
 }
-const guessLine = (f) => (f.code || !f.text.trim() || f.guess === undefined ? '' : f.guess
+const guessLine = (f) => (f.code || !f.text.trim() ? '' : f.guess === undefined ? T('Nous lisons…', 'Reading…') : f.guess
   ? `${T('Nous comprenons : ', 'We understand: ')}<strong>${code(f.guess)}</strong>` : T('Nous transmettons vos mots au bureau tels quels.', 'We pass your words to the office as they are.'));
 // Four questions, one open at a time. An answered one folds into a line the customer can reopen.
 function reportForm(d, f, call) {
@@ -440,7 +440,7 @@ function logLine(l) {
   const what = {
     created: l.who === 'office' ? T('a noté une demande par téléphone', 'noted a request by phone') : T('a envoyé une demande', 'sent a request'), assigned: T('a envoyé ', 'sent ') + h(l.tech || ''), loaded: T('a chargé ', 'loaded ') + h(l.part || ''),
     reserved: T(`a réservé ${h(l.part)} pour ${h(l.tech)}`, `reserved ${h(l.part)} for ${h(l.tech)}`), released: T(`a annulé la réservation de ${h(l.part)}`, `released ${h(l.part)}`),
-    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'),
+    on_the_way: T(`est parti, arrivée dans ${l.minutes} min`, `left, arriving in ${l.minutes} min`), arrived: T('est arrivé', 'arrived'), read_report: T('a lu le compte rendu', 'read the report'), read_symptom: `${T('a compris', 'understood')} « ${code(l.code)} »`,
     closed: T('a clos la visite', 'closed the visit') + (l.total != null ? ` (${money(l.total)})` : ''), confirmed: T('confirme que ça marche', 'confirms it works'),
     still_broken: T('dit que c’est toujours en panne', 'says it is still broken'), approved: T('a validé la facture', 'approved the invoice') + (l.total != null ? ` (${money(l.total)})` : ''), paid: T('a marqué la facture payée', 'marked the invoice paid'),
   }[l.action] || l.action;
@@ -657,7 +657,7 @@ const ACTIONS = {
   notify: async () => { await Notification.requestPermission(); },
   day: (d) => { S.form.days = toggle(S.form.days, d.d); },
   slot: (d) => { S.form.slots = toggle(S.form.slots, d.s); },
-  send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  send: async () => { const f = S.form; const call = S.call; const r = await api('/api/requests', { customer: call ? call.mine.customer.ref : S.customer, machine: f.machine, code: f.code || f.guess || null, read_by: f.code ? null : f.readBy, text: f.text.trim(), priority: f.priority, days: f.days, slots: f.slots, by: call ? 'office' : 'customer' }); if (call) { S.pick = r.id; S.call = null; } S.form = newForm(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
   works: (d) => post(d.id, 'confirm', { works: !!d.yes }),
   pick: (d) => { S.pick = d.id; },
   tab: (d) => { S.tab = d.tab; if (S.call) ACTIONS.endcall(); },
@@ -725,15 +725,16 @@ let guessing = 0;
 document.addEventListener('input', async (e) => {
   if (e.target.id === 'text') {
     const f = S.form, had = !!f.text.trim();
-    f.text = e.target.value; f.code = null;
-    if (had !== !!f.text.trim() || document.querySelector('.chip[data-act=code][aria-pressed=true]')) { f.guess = undefined; render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+    f.text = e.target.value; f.code = null; f.guess = undefined; f.readBy = null;
+    const line = document.getElementById('guess'); if (line) line.innerHTML = guessLine(f);
+    if (had !== !!f.text.trim() || document.querySelector('.chip[data-act=code][aria-pressed=true]')) { render(true); const t = document.getElementById('text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
     clearTimeout(guessing);
     if (f.text.trim()) guessing = setTimeout(async () => {
       const text = f.text, x = await api('/api/understand', { machine: f.machine, text }).catch(() => null);
-      if (!x || text !== S.form.text) return;
-      S.form.guess = x.code;
-      const g = document.getElementById('guess'); if (g) g.innerHTML = guessLine(S.form);
-    }, 350);
+      if (f !== S.form || text !== f.text) return;
+      f.guess = x ? x.code : null; f.readBy = x && x.by;
+      const g = document.getElementById('guess'); if (g) g.innerHTML = guessLine(f); else render(true);  // already on the next question
+    }, 600);
   }
   if (e.target.id === 'said') S.closing.text = e.target.value;
   if (e.target.id === 'vq') {

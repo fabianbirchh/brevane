@@ -43,9 +43,9 @@ def post(path, body):
     if path == "/api/requests":
         req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
                           body.get("days", []), body.get("slots", []), body.get("by", "customer"))
+        if body.get("read_by") == "ai" and req["code"]:
+            core._note("ai", "read_symptom", req, code=req["code"])
         return core.view(req, full=True)
-    if path == "/api/understand":
-        return dict(code=core.understand(body["machine"], body.get("text", "")))
     m = re.fullmatch(r"/api/requests/([^/]+)/(\w+)", path)
     if not m:
         raise KeyError(path)
@@ -72,6 +72,18 @@ def post(path, body):
     else:
         raise KeyError(path)
     return core.view(req, full=True)
+
+
+def understand(machine, text):
+    """The fault behind the customer's words: our classifier when it knows them all, otherwise the AI model. The customer sees it before sending."""
+    with core.lock:
+        code, sure = core.understand(machine, text)
+        kind, faults = core.B.machines[machine]["type"], core.faults(machine)
+    if not sure:
+        result = report.symptom(text, kind, faults)  # waits for the network
+        if result["ok"]:
+            return dict(code=result["code"], by="ai")
+    return dict(code=code, by="code")
 
 
 def read_report(rid, text):
@@ -137,6 +149,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if m := re.fullmatch(r"/api/requests/([^/]+)/report", path):
             return self._api(lambda: read_report(m[1], body.get("text", "")), lock=False)
+        if path == "/api/understand":
+            return self._api(lambda: understand(body["machine"], body.get("text", "")), lock=False)
         self._api(lambda: post(path, body))
 
     def log_message(self, *args):

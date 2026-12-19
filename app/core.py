@@ -46,6 +46,7 @@ dispatcher = Dispatcher(schedule=True)
 # --- The two models, trained on every finished breakdown on a known machine
 classifier, parts_model = SymptomClassifier(), PartsModel()
 codes_of = defaultdict(Counter)  # machine type -> fault codes seen on it
+phrases_of = defaultdict(Counter)  # (machine type, fault code) -> what customers wrote
 
 
 def _train():
@@ -58,6 +59,7 @@ def _train():
         if code:
             classifier.learn(text, m["type"], code)
             codes_of[m["type"]][code] += 1
+            phrases_of[m["type"], code][text.strip()] += 1
     for m, text, code, report in cases:
         part = next((p for p in B.PART_REF.findall(report.upper()) if p in B.catalogue), None)
         parts_model.learn(code or classifier.classify(text, m["type"]), m["type"], m["marque"], part)
@@ -255,11 +257,20 @@ def terms(site, plan):
 
 
 def understand(machine, text):
-    """The fault code behind the customer's own words, or None when no word of theirs is one we have seen."""
-    seen = words(text)
-    if not any(classifier.word[code][w] for code in classifier.count for w in seen):
-        return None
-    return classifier.classify(text, B.machines[machine]["type"])
+    """(fault code or None, whether our classifier is sure). It is sure only of words it has seen: for the rest, the AI model reads."""
+    kind = B.machines[machine]["type"]
+    if not words(text):
+        return None, False
+    code, p, known = classifier.guess(text, kind)
+    if p < 0.9 or code not in codes_of[kind]:
+        return None, False
+    return code, known
+
+
+def faults(machine):
+    """The faults this type of machine has had, each with two things customers wrote about it."""
+    kind = B.machines[machine]["type"]
+    return {code: [text for text, _ in phrases_of[kind, code].most_common(2)] for code, _ in codes_of[kind].most_common()}
 
 
 def customer_view(ref):
@@ -419,7 +430,8 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
     if any(d not in DAYS for d in dates) or any(slot not in SLOTS for slot in slots):
         raise ValueError("unknown day or time slot")
     if not code:
-        code = understand(machine, text)  # None when the words are unknown: the office reads the text
+        code, sure = understand(machine, text)
+        code = code if sure else None  # the customer was shown no fault: the office reads the text
     _counter[0] += 1
     req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
                code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,
