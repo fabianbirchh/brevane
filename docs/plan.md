@@ -121,7 +121,7 @@ What it is worth: this brings cash in sooner. It does not raise the yearly resul
 
 | Decision | How | Who has the last word |
 |---|---|---|
-| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`) | Customer picks from the list; office can change it |
+| What is failing | Word-count classifier trained on past requests (`app/symptoms.py`); AI model when it is unsure | Customer picks from the list; office can change it |
 | Which parts to load | Counts over past breakdowns with the same symptom, machine type and brand (`app/parts.py`) | Technician |
 | Where the part is | November stock count of vans and warehouses | Technician |
 | Who goes | Scores distance, part, level and workload (`app/dispatch.py`) | Office |
@@ -129,6 +129,20 @@ What it is worth: this brings cash in sooner. It does not raise the yearly resul
 | How much to bill | Contract and price list, in code | Office, when there is a doubt |
 | Whether it is fixed | Technician's report, then the customer's answer | Customer |
 | When to chase a payment | Days late, in code | A person, from the formal notice on |
+
+### Where an AI model is used
+Only on text, and a person always confirms the result.
+
+| Moment | AI model | Without a key |
+|---|---|---|
+| The technician finishes | **Needed.** Turns the sentence into parts, minutes and outcome | The technician picks them with buttons |
+| The customer writes instead of picking | Optional, only when our own classifier is unsure | Our classifier decides and the office can change it |
+
+**Written or spoken, one text box.** The technician types, or taps the microphone on the phone's keyboard, which turns speech into text at no cost. The model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
+
+Parts, who goes, the invoice and payment steps use no AI model: they are counts and rules in code.
+
+The answer is checked in code before anyone sees it: each part must exist in the catalogue and the minutes must be plausible. Otherwise the technician fills it in by hand. The key lives in Render's settings and in a local `.env`, never in the repo.
 
 ### Which request goes first: urgency
 1. P1 first: food at risk or the kitchen stopped during service. Then P2, then P3. These are Brévane's own definitions.
@@ -244,8 +258,8 @@ flowchart LR
   A <--> P1["Customer"]
   A <--> P2["Office"]
   A <--> P3["Technician"]
-  A -- "report text only" --> M["AI model"]
-  M -- "parts, minutes, outcome" --> A
+  A -- "technician's report,<br>unclear customer text" --> M["AI model"]
+  M -- "parts, minutes, outcome,<br>fault code" --> A
 ```
 
 - **Python standard library and plain HTML, CSS and JavaScript.** Nothing to install, and we can both explain every file.
@@ -301,11 +315,11 @@ Each step must work online before the next one starts.
 | 12:30 | **1. Skeleton online.** The rules ask for this in the first hour: it is our first risk | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
 | 14:30 | **2. The core** | Real parts with stock, recommended technician, report by form, and a correct Paris invoice |
 | 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "On my way" with an arrival time, and the customer sees it at once; missing part reopens the visit; odds change after closing; customer confirms and the office sees the payment as pending |
-| 16:15 | **4. Polish** | Text or dictation read by the AI model, map of the day, clear on a phone |
+| 16:15 | **4. Polish** | Technician's sentence read by the AI model, map of the day, clear on a phone |
 | 17:00 | **5. Freeze** | README, AI chart, demo recording and final check |
 | 17:30 | Submission closes | |
 
-**If we are late, we cut in this order:** payment reminders, map, dictation, learning shown on screen. Steps 1 and 2 and the Lyon case are never cut.
+**If we are late, we cut in this order:** payment reminders, map, AI on unclear customer text, learning shown on screen. Steps 1 and 2 and the Lyon case are never cut.
 
 ### Who does what (proposal)
 
