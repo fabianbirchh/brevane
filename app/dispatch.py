@@ -32,7 +32,8 @@ WORK_DAY = (8, 18)  # working hours count from 8:00 to 18:00, Monday to Friday
 # as often (cold machines 69.9% against 68.9%, kitchen 67.0% both). It is shown, not scored.
 # same_tech is kept as common sense, not as proof: in Paris return visits the same technician fixed 85.7%
 # (126 visits) and another one 89.5% (5,153).
-WEIGHTS = dict(on_time=100, part_in_van=40, specialty=0, senior=10, confirmed=5, same_tech=15, per_visit=-5, per_km=-3)
+# urgent_hour counts only for P1: with food at risk or the kitchen stopped, each hour of waiting costs the customer.
+WEIGHTS = dict(on_time=100, part_in_van=40, specialty=0, senior=10, confirmed=5, same_tech=15, per_visit=-5, per_km=-3, urgent_hour=-4)
 
 # Machine types that need refrigeration skills; the rest are kitchen equipment.
 COLD = {"Armoire réfrigérée", "Vitrine réfrigérée", "Chambre froide positive", "Chambre froide négative",
@@ -249,7 +250,7 @@ class Dispatcher:
                     free = next((s for s in allowed if not self.busy(tech, later, s)
                                  and slot_window(later, s)[1] <= job.get("deadline", datetime.max)), None)
                     if free:
-                        option = self._score(t, on, slot, request, kind in COLD if kind else None, kind, end)
+                        option = self._score(t, on, slot, request, kind in COLD if kind else None, kind, end, (start - now).total_seconds() / 3600)
                         option["move"] = dict(id=job["id"], client=job["client"], day=later, slot=free)
                         option["reasons"].append((0, f"confirm moving {job['id']} to {later} {free}"))
                         moves.append(option)
@@ -280,7 +281,7 @@ class Dispatcher:
                         continue
                     if self.busy(t["id"], on, slot):
                         continue
-                    options.append(self._score(t, on, slot, request, needs_cold, kind, end))
+                    options.append(self._score(t, on, slot, request, needs_cold, kind, end, (start - now).total_seconds() / 3600))
         options.sort(key=lambda o: (not o["on_time"], -o["score"]))
         if all_slots:
             return options
@@ -293,7 +294,7 @@ class Dispatcher:
                 break
         return best
 
-    def _score(self, t, on, slot, request, needs_cold, kind, slot_end):
+    def _score(self, t, on, slot, request, needs_cold, kind, slot_end, wait_h):
         W, reasons = self.weights, []
 
         def add(points, text):
@@ -303,6 +304,8 @@ class Dispatcher:
             add(W["on_time"], f"arrives before the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
         else:
             add(0, f"late for the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
+        if request.get("priority") == "P1":
+            add(W["urgent_hour"] * wait_h, f"urgent customer waits {round(wait_h * 60)} min")
         locations = {}
         for ref, _ in request.get("parts", []):
             sources = self.locate(ref, t["site"], t["id"]) if self.locate else None

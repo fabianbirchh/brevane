@@ -218,7 +218,7 @@ def understand(machine, text):
 def customer_view(ref):
     c = customers[ref]
     mine = []
-    busy = {r["machine"]: r["id"] for r in requests.values() if r["client"] == ref and r["status"] not in ("invoiced", "paid", "cancelled")}
+    busy = {r["machine"]: r["id"] for r in requests.values() if r["client"] == ref and r["status"] not in ("to_review", "invoiced", "paid", "cancelled")}
     for mid in machines_of[ref]:
         m = B.machines[mid]
         plan = B.coverage(ref, mid, NOW.date())
@@ -249,9 +249,11 @@ def search(text):
 
 
 def technicians():
+    """Everyone in the field. Whoever was sent last through the app comes first, so their screen opens by default."""
     today = Counter(r["tech"] for r in requests.values() if r["tech"] and r["day"] == NOW.date())
+    sent = {x["tech_id"]: i for i, x in enumerate(log) if x["action"] in ("assigned", "reassigned") and x.get("tech_id")}
     return sorted((dict(id=t["id"], name=t["name"], site=t["site"], level=t["level"], visits=today[t["id"]]) for t in dispatcher.techs.values()),
-                  key=lambda t: (-t["visits"], t["name"]))
+                  key=lambda t: (-sent.get(t["id"], -1), -t["visits"], t["name"]))
 
 
 def day_of(tech):
@@ -271,6 +273,7 @@ def office():
     owed = [r for r in requests.values() if r["status"] == "invoiced"]
     counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
                   owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
+    counts["review"] = sum(in_review(r) for r in requests.values())
     order = dict(on_the_way=0, on_site=1, assigned=2)
     today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
     return dict(dispatch=live.office(), queue=[view(r, full=True) for r in queue], live=[view(r) for r in active], counts=counts, today=[brief(r) for r in today],
@@ -311,7 +314,8 @@ LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE),
 def awaited():
     """Visits waiting for a part, and where one unit can be taken. Each unit is handed out once, most urgent first."""
     taken, out = Counter(), []
-    stuck = sorted((r for r in requests.values() if r["waiting"] and r["need"]), key=lambda r: (r["priority"], r["day"]))
+    stuck = sorted((r for r in requests.values() if r["waiting"] and r["need"]),
+                   key=lambda r: (r["priority"], r["day"] or date.max))
     for r in stuck:
         v = view(r)
         v["found"] = None
@@ -332,9 +336,15 @@ def awaited():
 # --- What each person does
 def create(client, machine, code, text, priority, days, slots, by="customer"):
     m = B.machines[machine]
-    if (m["client_ref"] != client or priority not in ("P1", "P2", "P3") or
-            any(s not in SLOTS for s in slots) or any(date.fromisoformat(d) not in DAYS for d in days)):
-        raise ValueError("Invalid request")
+    if m["client_ref"] != client:
+        raise ValueError("this machine belongs to another customer")
+    if priority not in ("P1", "P2", "P3"):
+        raise ValueError("unknown priority")
+    if not isinstance(text, str) or (code is not None and not isinstance(code, str)):
+        raise ValueError("invalid symptom")
+    dates = [date.fromisoformat(d) for d in days]
+    if any(d not in DAYS for d in dates) or any(slot not in SLOTS for slot in slots):
+        raise ValueError("unknown day or time slot")
     if code and code not in classifier.count:
         raise ValueError("Unknown fault code")
     if not code:
@@ -342,7 +352,7 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
     _counter[0] += 1
     req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
                code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,
-               need=None, waiting=False, note="", origin=None, source="app", days=[date.fromisoformat(d) for d in days], slots=list(slots),
+               need=None, waiting=False, note="", origin=None, source="app", days=dates, slots=list(slots),
                visits=[], eta=None, works=None, loaded=[])
     requests[req["id"]] = req
     _note(by, "created", req, code=code, priority=priority)
@@ -351,6 +361,8 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
 
 
 def assign(req, tech, day, slot, replace=False, expected=None, consent=None):
+    if not replace and req["status"] == "assigned" and (req["tech"], req["day"], req["slot"]) == (tech, date.fromisoformat(day), slot):
+        return
     live.assign(req, tech, day, slot, replace, expected, consent=consent)
 
 
@@ -359,13 +371,16 @@ def load(req, ref):
         raise ValueError("Visit is no longer assigned")
     if ref in B.catalogue and ref not in req["loaded"]:
         req["loaded"].append(ref)
+        if ref == req["need"]:
+            req["waiting"] = False
         _note("technician", "loaded", req, part=ref)
 
 
 def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
-    if (tech and tech != req["tech"]) or {"leave": "assigned", "arrive": "on_the_way"}.get(action) != req["status"]:
+    allowed = {"leave": ("assigned",), "arrive": ("assigned", "on_the_way")}
+    if (tech and tech != req["tech"]) or req["status"] not in allowed.get(action, ()):
         raise ValueError("Status or technician changed")
-    if action == "leave" and req in live.conflicts():
+    if req["status"] == "assigned" and req in live.conflicts():
         raise ValueError("Delay under review")
     if action == "leave":
         req.update(status="on_the_way", eta=NOW + timedelta(minutes=int(minutes)))
@@ -375,54 +390,117 @@ def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
         _note("technician", "arrived", req)
 
 
-def close(req, outcome, used, minutes):
-    """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
-    if req["status"] != "on_site" or not math.isfinite(float(minutes)):
-        raise ValueError("Visit is not on site")
+def _learn(req, kind, part):
+    """One more case for the parts model, and how the odds moved. Without a known symptom there is nothing sound to learn."""
     m = B.machines.get(req["machine"])
-    used = [(ref, float(qty)) for ref, qty in used]
-    if any(not isinstance(ref, str) or not ref.strip() or not math.isfinite(qty) or qty <= 0 for ref, qty in used):
-        raise ValueError("Invalid part or quantity")
-    first = used[0][0] if used else None
-    learned = None
-    if m and req["kind"] == "depannage" and req["code"]:  # without a known symptom there is nothing sound to learn
-        update = parts_model.confirm((req["id"], len(req["visits"])), req["code"], m["type"], m["marque"],
-                                     [ref for ref, qty in used if qty > 0])
-        before, after = dict(update["before"] or []), dict(update["after"])
-        learned = [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+    if not m or kind != "depannage" or not req["code"]:
+        return None
+    before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
+    parts_model.learn(req["code"], m["type"], m["marque"], part)
+    after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
+    return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
+
+
+def heard(req, result):
+    """Keep which parts the technician's words name, so that close() can tell when one of them is not billed."""
+    req["named"] = [dict(words=p["name"], refs=[r for r in B.catalogue if r.split("-")[0] == p["ref"].split("-")[0]], pick=p["ref"]) for p in result["parts"]]
+    req["named"] += [dict(c, pick=None) for c in result["choose"]]
+
+
+def _bill_visit(req, v):
+    """The visit's invoice. It is doubtful too when the report names a part that is on no line."""
+    used = [(p["ref"], p["qty"]) for p in v["used"]] if v["outcome"] == "resolu" else []
+    bill = invoice(req["site"], v["kind"], req["plan"], v["minutes"], used)
+    v["missing"] = [n for n in v["named"] if not any(ref in n["refs"] for ref, _ in used)] if v["outcome"] == "resolu" else []
+    if v["missing"]:
+        bill["doubts"].append("part_not_billed")
+        bill["status"] = "to_review"
+    return bill
+
+
+def in_review(req):
+    return any(v["invoice"]["status"] == "to_review" for v in req["visits"])
+
+
+def _checked_parts(used):
+    parts = []
+    for ref, qty in used:
+        quantity = float(qty)
+        if not isinstance(ref, str) or not ref.strip() or not math.isfinite(quantity) or quantity <= 0:
+            raise ValueError("a part needs a reference and a positive quantity")
+        parts.append(dict(ref=ref, qty=quantity))
+    return parts
+
+
+def close(req, outcome, used, minutes, text=""):
+    """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
+    if req["status"] != "on_site":
+        raise ValueError("only an on-site visit can be closed")
+    if outcome not in ("resolu", "piece_a_commander", "non_resolu"):
+        raise ValueError("unknown visit outcome")
+    parts = _checked_parts(used)
+    if outcome == "piece_a_commander" and not parts:
+        raise ValueError("specify the missing part")
+    first = parts[0]["ref"] if parts else None
     fixed = outcome == "resolu"
-    bill = invoice(req["site"], req["kind"], req["plan"], int(minutes), used if fixed else [])
-    req["visits"].append(dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
-                              used=[dict(ref=ref, qty=qty) for ref, qty in used], invoice=bill, learned=learned))
-    live.finish(req, used, fixed)
+    visit = dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
+                 used=parts, text=text.strip(), named=req.pop("named", []), learned=None)
+    bill = visit["invoice"] = _bill_visit(req, visit)
+    if outcome != "non_resolu" and not visit["missing"]:  # an unknown cause or an unclear part would teach "no part needed"
+        visit["learned"] = _learn(req, req["kind"], first)
+    req["visits"].append(visit)
+    live.finish(req, [(p["ref"], p["qty"]) for p in parts], fixed)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
     if fixed:
         req.update(status="done", waiting=False)
     else:  # comes back to the office as a return visit; if a part is missing we already know which
-        req.update(status="waiting_part" if first else "received", kind="revisite", need=first, tech=None, day=None, slot=None, days=[], slots=[], eta=None)
+        missing = outcome == "piece_a_commander"
+        req.update(status="waiting_part" if missing else "received", kind="revisite",
+                   need=first if missing else None, waiting=missing, loaded=[],
+                   tech=None, day=None, slot=None, days=[], slots=[], eta=None)
     return req
 
 
 def confirm(req, works):
-    if req["status"] != "done":
-        raise ValueError("Visit is not awaiting confirmation")
+    if req["status"] != "done" or not isinstance(works, bool):
+        raise ValueError("a completed repair needs a yes or no answer")
     req["works"] = bool(works)
-    if works:
-        req["status"] = "invoiced"
+    if works:  # a doubtful invoice waits for the office before the customer is asked to pay
+        req["status"] = "to_review" if in_review(req) else "invoiced"
         _note("customer", "confirmed", req)
     else:
-        req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[])
+        req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[],
+                   need=None, waiting=False, loaded=[])
         _note("customer", "still_broken", req)
+
+
+def correct(req, index, minutes, used):
+    """The office changes the parts or the minutes of a doubtful invoice. It stays doubtful until approved."""
+    index = int(index)
+    if not 0 <= index < len(req["visits"]):
+        raise ValueError("unknown visit")
+    v = req["visits"][index]
+    if v["invoice"]["status"] != "to_review":
+        raise ValueError("this invoice is already approved")
+    v.update(minutes=max(0, int(minutes)), used=_checked_parts(used))
+    v["invoice"] = dict(_bill_visit(req, v), status="to_review")
 
 
 def approve(req):
     for v in req["visits"]:
-        v["invoice"]["status"] = "ready"
-    _note("office", "approved", req)
+        if v["invoice"]["status"] == "to_review":
+            v["invoice"]["status"] = "ready"
+            if v["learned"] is None and v["outcome"] == "resolu":
+                v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None)
+    if req["status"] == "to_review":
+        req["status"] = "invoiced"
+    _note("office", "approved", req, total=round(sum(v["invoice"]["total"] for v in req["visits"]), 2))
 
 
 def paid(req):
+    if req["status"] != "invoiced":
+        raise ValueError("there is no approved invoice to pay")
     req["status"] = "paid"
     _note("office", "paid", req)
 

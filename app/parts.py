@@ -16,6 +16,14 @@ class PartsModel:
         self.used = [defaultdict(Counter) for _ in range(3)]
         self.seen = [Counter() for _ in range(3)]
 
+    def __deepcopy__(self, memo):
+        from copy import deepcopy
+        clone = type(self)(self.strength)
+        with self._lock:
+            for field in ("seen", "used", "_confirmed"):
+                setattr(clone, field, deepcopy(getattr(self, field), memo))
+        return clone
+
     @staticmethod
     def _levels(symptom, kind, brand):
         return (symptom, kind, brand), (symptom, brand), (brand,)

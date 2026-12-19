@@ -54,5 +54,6 @@ class State:
             m = c.B.machines.get(r["machine"])
             for index, v in enumerate(r["visits"]):
                 if v.get("learned") is not None and m:
+                    # Replay the same first-part observation as core._learn.
                     c.parts_model.confirm((r["id"], index), r["code"], m["type"], m["marque"],
-                                          [p["ref"] for p in v["used"]])
+                                          [p["ref"] for p in v["used"][:1]])

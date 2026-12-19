@@ -219,7 +219,7 @@ class Live:
         req.update(tech=tech, day=on, slot=slot, status="assigned", eta=None, hold=chosen["hold"],
                    pickup=chosen["pickup"], delay=0, automatic=automatic)
         self.book(req)
-        c._note("office", "reassigned" if replace else "assigned", req, tech=chosen["name"], automatic=automatic)
+        c._note("office", "reassigned" if replace else "assigned", req, tech_id=tech, tech=chosen["name"], automatic=automatic)
 
     def book(self, r):
         self.c.dispatcher.book(r["tech"], r["day"], r["slot"], dict(

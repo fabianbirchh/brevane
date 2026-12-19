@@ -107,7 +107,7 @@ class LiveTest(unittest.TestCase):
         c.travel(r, "leave")
         c.travel(r, "arrive")
         r["code"] = None  # isolate the shared historical classifier in this test
-        c.close(r, "non_resolu", [("COMP-POL-107", 1)], 60)
+        c.close(r, "piece_a_commander", [("COMP-POL-107", 1)], 60)
         self.assertEqual(r["status"], "waiting_part")
         c.live.receive(r, r["need"])
         self.assign(r, c.proposals(r)[0], expected="PARIS")
