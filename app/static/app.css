@@ -189,12 +189,13 @@ a { color: inherit; }
 .table .nw { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tag.now { background: var(--red-wash); color: var(--red); }
 .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.three .card b { display: block; font-weight: 300; font-size: 26px; letter-spacing: -0.03em; }
+.four { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.three .card b, .four .card b { display: block; font-weight: 300; font-size: 26px; letter-spacing: -0.03em; }
 /* Technician */
 .switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .switch select { width: auto; padding: 5px 10px; font-size: 13px; border-radius: 8px; }
 .van { border-color: var(--ink); }
-@media (max-width: 860px) { .three { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .three { grid-template-columns: 1fr; } .four { grid-template-columns: repeat(2, 1fr); } }
 
 /* Customer: four questions that fold once answered */
 .steps { display: grid; gap: 14px; }

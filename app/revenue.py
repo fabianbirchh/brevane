@@ -246,7 +246,7 @@ def collection_queue(today):
     for o in rows:
         o["chance_unpaid"] = round(_rate(rates, o["profile"], o["age"]), 3)
         o["at_risk_ttc"] = round(o["ttc"] * o["chance_unpaid"], 2)
-        o["payment"] = rules.payment_step(o["due"], today, o["client"], profile=o["profile"])
+        o["payment"] = rules.payment_step(o["due"], today, o["client"], profile=o["profile"], reminders=o["reminders"])
     return sorted(rows, key=lambda o: -o["at_risk_ttc"])
 
 

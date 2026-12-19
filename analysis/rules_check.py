@@ -47,12 +47,12 @@ for w, n in reasons.most_common(6):
 
 today = date(2026, 12, 1)
 pending = rules.overdue_visit_invoices(today)
-steps = Counter(p["payment"]["step"]["step"] for p in pending)
+steps = Counter(p["payment"]["step"]["step"] if p["payment"]["step"] else "Nothing today: the last reminder is recent" for p in pending)
 print(f"4. Overdue visit invoices on {today}: {len(pending):,}, €{sum(p['ttc'] for p in pending):,.0f} incl. VAT, "
       f"{sum(p['reminders'] == 0 for p in pending) / len(pending):.0%} never chased")
 for s, n in steps.most_common():
     print(f"     {n:>6,}  {s}")
-print(f"     {sum(p['payment']['step']['who'] == 'person' for p in pending):,} need a person")
+print(f"     {sum((p['payment']['step'] or {}).get('who') == 'person' for p in pending):,} need a person")
 
 sample = {s: [rules.invoice(v) for v in visits if v["site"] == s and v["due"] > 0][:3] for s in ("PARIS", "LYON")}
 for site, invs in sample.items():

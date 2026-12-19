@@ -183,16 +183,21 @@ LADDER_BY_PROFILE = {  # app/revenue.py payer profiles. Our proposal, tested in 
 }
 
 
-def payment_step(due, today, client=None, disputed=False, profile=None):
+def payment_step(due, today, client=None, disputed=False, profile=None, reminders=None):
     """The step for an unpaid invoice today, and the next one. Chains and disputed invoices go to a person.
-    `profile` is a payer profile from app/revenue.py; without one, the standard ladder."""
+    `profile` is a payer profile from app/revenue.py; without one, the standard ladder.
+    With `reminders` (how many the books say were sent) no step is skipped or repeated: nobody gets a formal
+    notice, or a lawyer, before the reminders that go first. No step means that the last one is still recent."""
     late = (today - due).days
     now = next_ = None
-    for days, step, who in LADDER_BY_PROFILE.get(profile, LADDER):
-        if late >= days:
+    ladder = LADDER_BY_PROFILE.get(profile, LADDER)
+    if reminders is not None:
+        ladder = ladder[min(1 + reminders, len(ladder) - 1):]  # the first rung is before the due date
+    for days, step, who in ladder:
+        if late >= days and (now is None or reminders is None):
             now = dict(days=days, step=step, who=who)
         elif next_ is None:
-            next_ = dict(days=days, step=step, who=who, on=due + timedelta(days=days))
+            next_ = dict(days=days, step=step, who=who, on=max(due + timedelta(days=days), today))
     if disputed or client in _chain:
         why = "disputed invoice" if disputed else f"chain customer ({_chain[client]}): a person handles it"
         now = now and dict(now, who="person", why=why)
@@ -218,7 +223,7 @@ def overdue_visit_invoices(today):
                              ttc=B.number(r["Total TTC"]), due=due, reminders=int(r["Relances"] or 0),
                              source=f"factures_lyon_ebp.csv, {r['N° pièce']}"))
     for x in rows:
-        x["payment"] = payment_step(x["due"], today, x["client"])
+        x["payment"] = payment_step(x["due"], today, x["client"], reminders=x["reminders"])
     return sorted(rows, key=lambda x: (x["payment"]["late_days"] < 30, -x["ttc"]))
 
 

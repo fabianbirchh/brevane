@@ -109,6 +109,8 @@ Confirming on the spot also prevents disputes. Each "I am under contract" compla
 | 30 days late | Draft of a formal notice (*mise en demeure*) | A person reviews and sends it |
 | After that | Lawyer or collection agency | A person |
 
+No step is skipped or repeated: the books say how many reminders each invoice had, and an invoice that was never chased starts with the first one, however late it is. How the customer pays moves the dates: a formal notice at 60 days for those who pay late but pay, and at 15 days for those with an invoice open for more than 90 days. The office calls first where most money is at risk: the amount times the share of similar invoices that stayed unpaid. The tests are in `analysis/revenue_check.py`.
+
 **Firm, not threatening.** 61% of visit invoices are paid late, by 29 days on average, but only 3% are still unpaid after six months. Most customers are slow, not refusing to pay. Chains have said they will leave if pushed, so a person handles them.
 
 French law gives a business €40 per late invoice plus interest, if its invoices and terms say so. We show it only as something to check with Brévane's lawyer, and never add it on our own.

@@ -14,9 +14,10 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "analysis"))
+sys.path.insert(0, str(ROOT))
 
-import brevane as B  # noqa: E402
+from analysis import brevane as B  # noqa: E402
+from app import revenue, rules  # noqa: E402
 from dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
 from parts import PartsModel  # noqa: E402
 from symptoms import SymptomClassifier, words  # noqa: E402
@@ -321,25 +322,25 @@ def brief(r):
                 machine=dict(type=m.get("type", ""), brand=m.get("marque", ""), where=m.get("localisation", "")))
 
 
+STEP_KEY = dict(zip((step for _, step, _ in rules.LADDER), ("notice", "first", "second", "formal", "lawyer")))  # the screens translate the key
+
+
 def _late_invoices():
-    """Unpaid visit invoices past their due date in both sites' books, largest first, each with the next step of the reminder ladder."""
-    rows = [("PARIS", r["numero"], r["client_ref"], r["nature"], r["montant_ttc"], r["date_echeance"], r["date_reglement"], r["nb_relances"]) for r in B.paris_invoices]
-    rows += [("LYON", next(iter(r.values())), r["Code client"], r["Nature"], r["Total TTC"], r["Echéance"], r["Réglée le"], r["Relances"]) for r in B.lyon_invoices]
+    """Overdue visit invoices in both sites' books, the most money at risk first, each with its next step (app/revenue.py, app/rules.py)."""
     out = []
-    for site, number, client, nature, amount, due, paid_on, chased in rows:
-        amount, due = B.number(amount), B.day(due)
-        if B.day(paid_on) is None and amount and amount > 0 and due and due < B.TODAY and nature.lower() == "intervention":
-            late, sent = (B.TODAY - due).days, int(B.number(chased) or 0)
-            # Nobody gets a formal notice before two reminders: most customers pay, only late.
-            step = "formal" if late >= 30 and sent >= 2 else "second" if late >= 15 and sent >= 1 else "first"
-            out.append(dict(number=number, site=site, customer=customers.get(client, {}).get("name", client), amount=amount, due=due.isoformat(), late=late,
-                            reminders=sent, step=step))
-    return sorted(out, key=lambda x: -x["amount"])
+    for x in revenue.collection_queue(NOW.date()):
+        step, after = x["payment"]["step"], x["payment"]["next"]
+        out.append(dict(number=x["number"], site=x["site"], customer=customers.get(x["client"], {}).get("name", x["client"]), amount=x["ttc"],
+                        late=x["payment"]["late_days"], reminders=x["reminders"], profile=x["profile"], chance=x["chance_unpaid"], at_risk=x["at_risk_ttc"],
+                        step=STEP_KEY[step["step"]] if step else "wait", person=bool(step) and step["who"] == "person",
+                        chain="why" in (step or after or {}), on=after["on"].isoformat() if after and not step else None))
+    return out
 
 
 LATE = _late_invoices()
-LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), steps=dict(Counter(x["step"] for x in LATE)), top=LATE[:12],
-                    never=sum(not x["reminders"] for x in LATE), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
+LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), at_risk=round(sum(x["at_risk"] for x in LATE)),
+                    steps=dict(Counter(x["step"] for x in LATE)), person=dict(Counter(x["step"] for x in LATE if x["person"])), top=LATE[:12],
+                    never=sum(not x["reminders"] for x in LATE), on=NOW.date().isoformat(), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
 
 
 def _allocate():

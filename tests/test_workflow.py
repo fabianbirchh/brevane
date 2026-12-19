@@ -3,11 +3,34 @@ import sys
 import unittest
 from collections import defaultdict
 from copy import deepcopy
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import core
+
+
+class CollectionTests(unittest.TestCase):
+    def step(self, late, reminders, **more):
+        due = date(2026, 12, 1) - timedelta(days=late)
+        return core.rules.payment_step(due, date(2026, 12, 1), reminders=reminders, **more)
+
+    def test_no_step_is_skipped_or_repeated(self):
+        self.assertTrue(self.step(400, 0)["step"]["step"].startswith("Reminder with"))
+        self.assertTrue(self.step(400, 1, profile="at risk")["step"]["step"].startswith("Second reminder"))
+        self.assertIsNone(self.step(20, 2)["step"])  # the formal notice waits for day 30
+        self.assertEqual(self.step(20, 2)["next"]["on"], date(2026, 12, 11))
+        self.assertIsNone(self.step(45, 2, profile="slow but pays")["step"])  # and for day 60 if they always end up paying
+        self.assertEqual(self.step(45, 2)["step"]["who"], "person")
+        self.assertTrue(self.step(400, 4)["step"]["step"].startswith("Lawyer"))
+
+    def test_summary_matches_the_list(self):
+        late, total = core.LATE, core.LATE_SUMMARY
+        self.assertEqual(sum(total["steps"].values()), len(late))
+        self.assertEqual([x["at_risk"] for x in late], sorted((x["at_risk"] for x in late), reverse=True))
+        self.assertFalse([x for x in late if x["step"] in ("formal", "lawyer") and (x["reminders"] < 2 or not x["person"])])
+        self.assertFalse([x for x in late if x["step"] == "wait" and not x["on"]])
 
 
 class WorkflowTests(unittest.TestCase):
