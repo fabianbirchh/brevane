@@ -321,6 +321,7 @@ function dictation(r) {
     minutes_implausible: T(`Durée de ${h(d.value)} min écartée : vérifiez les minutes.`, `${h(d.value)} min ignored: check the minutes.`),
     missing_part_not_named: T('Choisissez la pièce qui manque.', 'Pick the missing part.'),
     unknown_part: T(`${h(d.value)} ne va pas avec cette machine.`, `${h(d.value)} does not match this machine.`),
+    several_match: T('Plusieurs références possibles : choisissez la bonne pièce.', 'Several references fit: pick the right part.'),
     odd_quantity: T(`Quantité à vérifier : ${h(d.value)}.`, `Check the quantity: ${h(d.value)}.`),
     part_in_text_not_read: T(`${h(d.value)} est dans votre texte mais n’est pas sélectionnée.`, `${h(d.value)} is in your text but not selected.`),
   }[d.code] || h(d.value));
