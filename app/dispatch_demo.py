@@ -104,7 +104,7 @@ def office(engine, site):
 
 
 def export():
-    from analysis.replay import replan
+    from analysis.replay import replan, alternatives, first_tech, rows
     from .route_map import export_map
 
     engine = Dispatcher()
@@ -114,7 +114,8 @@ def export():
     target.parent.mkdir(exist_ok=True)
     target.write_text(template.replace("<!-- panels -->", panels), encoding="utf8")
     proposed, _, _ = replan()
-    export_map(engine, proposed, target.with_name("routes.html"))
+    origins = {r["planif_id"]: first_tech.get(r["intervention_origine"]) for r in rows}
+    export_map(dict(office=engine, greedy=proposed, **alternatives(proposed)), target.with_name("routes.html"), origins)
     print(target.resolve())
 
 

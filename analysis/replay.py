@@ -9,7 +9,7 @@ rows = table("interventions/interventions_planifiees.csv")
 site = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
 
 # Who did the first visit, for return visits. Lyon signs with initials: kept only when they name one technician.
-first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv")}
+first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv") if r["technicien"]}
 lyon_initials = Counter(r["initiales"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux")
 by_initials = {r["initiales"]: r["matricule"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux" and lyon_initials[r["initiales"]] == 1}
 first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in table("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
@@ -46,3 +46,18 @@ def replan(weights=None, locate=None):
         ours.book(best[0]["tech"], q["day"], q["slots"][0], dict(q, pickup=best[0]["pickup"]))
         mine[q["id"]] = best[0]["tech"]
     return ours, mine, unplaced
+
+
+POLICIES = {
+    "proposal": {},
+    "eco": dict(continuity=5, specialty=1, van=16),
+    "continuity": dict(continuity=35),
+}
+
+
+def alternatives(draft):
+    """The same greedy allocation is the starting point for every policy."""
+    from copy import deepcopy
+    from app.balance import balance
+
+    return {name: balance(deepcopy(draft), original, policy) for name, policy in POLICIES.items()}

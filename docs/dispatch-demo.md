@@ -7,11 +7,11 @@ From the repository root, run `python -m app.dispatch_demo` and open `dist/dispa
 - `approach_km` measures distance from the preceding stop or depot. `km` measures added route distance including any handoff. Neither implies a travel time.
 - `app.opportunities.fill_gaps(engine, tech, on, now)` returns alternatives near an existing route, default radius 5 km. Preventive balances follow the annual client-level calculation in analysis/figures.py. Ambiguous multi-contract accounts are excluded. Leak checks use the same historical filter as the figures. Validate missing records and qualifications first. Do not sum alternative offers across technicians.
 
-Run `python -m unittest analysis.test_dispatch` and `python analysis/dispatch_check.py`. The latter preserves the original 190 time windows. With 11 provisional pickups it estimates 2,756 km versus 3,871 km (29% less). Paris covers 143 visits and Lyon 47. Same-technician returns fall from 68 to 23 out of 90. The original office routes have no recorded pickup legs. The single-technician emergency stress test and gap offers are separate from this replay.
+Run `python -m unittest analysis.test_dispatch` and `python analysis/dispatch_check.py`. The latter preserves the original 190 time windows. With 11 provisional pickups it estimates 2,756 km versus 3,871 km (29% less). Paris covers 143 visits and Lyon 47. Same-technician returns fall from 68 to 23 out of 88. The original office routes have no recorded pickup legs. The single-technician emergency stress test and gap offers are separate from this replay.
 
 ## Route map and server integration
 
-Running `python -m app.dispatch_demo` also builds `dist/routes.html`. Keep both exports in the same folder. Select a site, date, schedule and technician. The day total compares all technicians at the site because individual assignments change. The first date with a proposed pickup is selected initially. Click stops or markers, drag the map or use the zoom controls. The map runs offline. Opening a point in Maps is optional and sends its coordinates to Google.
+Running `python -m app.dispatch_demo` also builds `dist/routes.html`. Keep both exports in the same folder. Select a site, date, schedule and technician. The day total compares all technicians at the site because individual assignments change. The first date with a proposed load or pickup is selected initially. Click stops or markers, drag the map or use the zoom controls. The map runs offline. Opening a point in Maps is optional and sends its coordinates to Google.
 
 Municipal outlines are simplified from the French [API Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif/communes), downloaded 19 December 2026. Run `python scripts/map_background.py` to refresh them. Coordinates for routing come exclusively from the existing clients.csv. A depot is a town-level point.
 
@@ -19,3 +19,22 @@ Municipal outlines are simplified from the French [API Découpage administratif]
 - `app.route_map.route(dispatcher, tech_id, day)` returns a JSON-safe route, with departure, pickups, visits and return. Points are latitude then longitude. A missing position means the total distance is unknown.
 - For a newly confirmed breakdown call `model.confirm(visit_id, symptom, kind, brand, refs)` with a stable unique ID and a list of actual part references, empty if none. The response includes applied, before and after. Repeated confirmations are ignored, conflicting data raises ValueError. Do not also call learn for that visit. The server must persist and replay confirmations once on restart and coordinate multiple workers. Historical training still uses learn.
 - Regression checks: `python -m unittest analysis.test_dispatch analysis.test_routes`.
+
+
+## Compare the same 190 appointments
+
+Use the five cards above the map to compare the original, first-pass and three second-pass schedules. Each uses the 1-5 December export. Changing the schedule may change which technicians are available in the selector. The weekly measures cover both sites. The daily distance covers all routes of the selected site.
+
+The second pass in app/balance.py searches combinations of slot exchanges between pairs of on-duty technicians at the same site, including inactive routes. It tries three technician orders. Each policy trades distance against keeping the first technician, specialty, van stock, the original assignment and workload. These are judgement calls tuned on one week. There is no out-of-sample savings claim. No travel times, certification checks or live reservations are available. Two original interventions have an empty technician ID, leaving 88 identifiable first technicians.
+
+| Plan | Estimated km | Same technician / 88 | Specialty / 190 | Reassigned |
+|---|---:|---:|---:|---:|
+| Office | 3871.3 | 68 | 106 | 0 |
+| First pass | 2756.4 | 23 | 113 | 146 |
+| Balanced | 2561.6 | 44 | 150 | 113 |
+| Short routes | 2459.3 | 32 | 141 | 119 |
+| Continuity | 2648.5 | 59 | 149 | 98 |
+
+Batch planning assumes one unit per waiting job and a frozen inventory across the week. The second pass checks van stock first, then local stores and handoffs before departure. A technician already underway must travel to a pickup. Remote warehouse leads are listed separately after local needs, without implying delivery or including intercity transport. The 17 remaining cases need a manual supply check. Source the parts before confirming any waiting visit. The first-pass score only checks presence in a vehicle and can count a single unit twice.
+
+Run python -m unittest analysis.test_balance analysis.test_dispatch analysis.test_routes and python analysis/dispatch_check.py. To regenerate both views run python -m app.dispatch_demo.

@@ -19,15 +19,25 @@ b.pin{flex:none;border-radius:50%;background:#126e60;color:white;width:27px;heig
 b.pickup{background:#a14d0d}b.depot{background:#18324a}small{display:block;color:#546968;font-size:12px}#detail{overflow-wrap:anywhere;border-top:1px solid #dbe5e1;padding-top:12px}
 footer{color:#4d6662;font-size:13px;margin:14px 0}#nav{display:inline-block;margin-top:8px}
 @media(max-width:760px){.layout{grid-template-columns:1fr}.map{min-height:340px}label{flex:1 1 43%;min-width:0}aside{max-height:none}main{padding:16px}.top{align-items:flex-start}}
+#bench{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:12px 0}
+#bench button{text-align:left;padding:13px;min-width:0}#bench strong{font-size:clamp(18px,2vw,26px);display:block;letter-spacing:-.04em}
+#bench button[aria-pressed=true]{background:#123d3c;color:white}#bench button[aria-pressed=true] small{color:#cef1db}
+#prep{padding:10px 0;color:#76431d}#prep summary{cursor:pointer;font-weight:600}#prep button{display:block;text-align:left;width:100%;margin:4px 0}
+#prep button:hover{background:#e2f5ee}#note{margin-bottom:16px}
+@media(max-width:850px){#bench{grid-template-columns:repeat(2,1fr)}#bench button:last-child{grid-column:1/-1}}
 </style>
 <main><header><strong>Brévane / Exploitation</strong><a href="dispatch.html">Propositions de tournée ↗</a></header>
 <h1>Carte des tournées</h1>
+<strong>Paris + Lyon · semaine du 1 au 5 décembre</strong>
+<div id="bench" aria-label="Comparaison des scénarios"></div>
+<small id="note">190 créneaux conservés. Suivi = retour du premier technicien sur 88 dossiers identifiés. Les correspondances de spécialité ne garantissent pas la résolution.</small>
 <div class="row">
 <label>Agence<select id="site"><option value="PARIS">Paris</option><option value="LYON">Lyon</option></select></label>
 <label>Décembre 2026<select id="day"></select></label>
-<label>Planning<select id="mode"><option value="proposal">Proposition</option><option value="office">Original</option></select></label>
+<label>Planning<select id="mode"><option value="office">Original</option><option value="greedy">Premier calcul</option><option value="eco">Trajet court</option><option value="continuity">Suivi client</option><option value="proposal" selected>Équilibré</option></select></label>
 <label>Technicien<select id="tech"></select></label></div>
 <div id="summary" aria-live="polite"></div>
+<details id="prep"><summary></summary><small>Propositions pour les 43 visites en attente, une unité par intervention. Vérifier le stock et les transferts avant le départ. Sélectionnez une ligne pour voir la tournée.</small><div></div></details>
 <div class="layout"><div class="map"><canvas aria-label="Carte de la tournée. Tous les arrêts sont aussi disponibles dans la liste."></canvas>
 <div class="tools"><button id="plus" aria-label="Zoom avant">+</button><button id="minus" aria-label="Zoom arrière">−</button><button id="reset">Recentrer</button></div></div>
 <aside><div class="top"><strong id="distance"></strong><span id="visits"></span></div><div id="steps"></div><div id="detail"></div></aside></div>
@@ -40,32 +50,65 @@ const site=$('site'), day=$('day'), mode=$('mode'), tech=$('tech')
 const fmt=n=>n==null?'—':n.toLocaleString('fr-FR',{maximumFractionDigits:1})+' km'
 const visits=r=>r.stops.filter(s=>s.kind==='visit').length
 const pickups=r=>r.stops.filter(s=>s.kind==='pickup').length
+const supplyName={van:'En véhicule',load:'À charger au dépôt',pickup:'Retrait en tournée',handoff:'Transfert au départ',transfer:'Transfert inter-agences à valider',missing:'Approvisionnement à vérifier'}
+const preparation=r=>r.stops.filter(s=>['load','handoff'].includes(s.supply?.method)).length
+function benchmark(){
+ const buttons=Array.from(mode.options).map(opt=>{
+  const plans=data[opt.value], button=document.createElement('button')
+  const jobs=plans.flatMap(r=>r.stops.filter(s=>s.kind==='visit').map(s=>({...s,tech:r.tech})))
+  const same=jobs.filter(s=>s.origin===s.tech).length, known=jobs.filter(s=>s.origin).length
+  const dist=document.createElement('strong'), info=document.createElement('small')
+  dist.textContent=fmt(plans.reduce((sum,r)=>sum+r.km,0))
+  info.textContent='Suivi '+same+'/'+known+' · Spécialité '+jobs.filter(s=>s.specialty).length+'/'+jobs.length
+  button.append(opt.text,dist,info);button.setAttribute('aria-pressed',mode.value===opt.value)
+  button.onclick=()=>{mode.value=opt.value;setTech()}
+  return button
+ })
+ $('bench').replaceChildren(...buttons)
+}
+function supplies(){
+ const lines=data[mode.value].flatMap(r=>r.stops.filter(s=>s.supply).map(s=>({r,s})))
+ const prep=$('prep');prep.hidden=!lines.length
+ const remote=lines.filter(x=>x.s.supply.method==="transfer").length
+ const missing=lines.filter(x=>x.s.supply.method==='missing').length
+ prep.querySelector('summary').textContent='Stock des 43 visites : '+(lines.length-missing-remote)+' sources locales / '+remote+' transferts possibles / '+missing+' à rechercher'
+ const buttons=lines.sort((a,b)=>a.r.day.localeCompare(b.r.day)).map(({r,s})=>{
+  const b=document.createElement('button'), supply=s.supply
+  b.textContent=r.day.slice(-2)+'/12 · '+r.site+' · '+r.name+' · '+supply.ref+' · '+supplyName[supply.method]+(['handoff','transfer'].includes(supply.method)?' '+supply.owner:'')+' · '+s.ref
+  b.onclick=()=>{site.value=r.site;setDays();day.value=r.day;setTech();tech.value=r.tech;showRoute();select(r.stops.indexOf(s));prep.open=false;canvas.scrollIntoView({block:'center'})}
+  return b
+ })
+ prep.querySelector('div').replaceChildren(...buttons)
+}
 const routes=m=>data[m].filter(r=>r.site===site.value && r.day===day.value)
 const total=m=>routes(m).reduce((a,r)=>a+r.km,0)
 let active,focus=0,zoom=1,dx=0,dy=0,points=[],drag
 function setDays(){
  const days=[...new Set(data.proposal.filter(r=>r.site===site.value).map(r=>r.day))].sort()
  day.replaceChildren(...days.map(d=>new Option(new Date(d+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric'}),d)))
- day.value=days.find(d=>data.proposal.some(r=>r.site===site.value&&r.day===d&&pickups(r)))||days[0]
+ day.value=days.find(d=>data.proposal.some(r=>r.site===site.value&&r.day===d&&(pickups(r)||preparation(r))))||days[0]
  setTech()
 }
 function setTech(){
+ benchmark();supplies()
  const last=tech.value
- const choices=routes(mode.value).sort((a,b)=>pickups(b)-pickups(a)||visits(b)-visits(a)||a.name.localeCompare(b.name))
- tech.replaceChildren(...choices.map(r=>new Option(r.name+' · '+visits(r)+(pickups(r)?' + retrait':''),r.tech)))
+ const choices=routes(mode.value).sort((a,b)=>preparation(b)-preparation(a)||pickups(b)-pickups(a)||visits(b)-visits(a)||a.name.localeCompare(b.name))
+ tech.replaceChildren(...choices.map(r=>new Option(r.name,r.tech)))
  if(choices.some(r=>r.tech===last))tech.value=last
- $('summary').textContent='Agence · '+choices.reduce((a,r)=>a+visits(r),0)+' visites sur la journée    |    Original : '+fmt(total('office'))+'    →    Proposition : '+fmt(total('proposal'))
+ $('summary').textContent='Agence · '+choices.reduce((a,r)=>a+visits(r),0)+' visites sur la journée    |    Original : '+fmt(total('office'))+'    →    '+mode.selectedOptions[0].text+' : '+fmt(total(mode.value))
  showRoute()
 }
 function pin(i){return active.stops[i].kind==='depot'?'D':String(i)}
 function showRoute(){
  active=routes(mode.value).find(r=>r.tech===tech.value)
  $('distance').textContent=fmt(active.km)
- $('visits').textContent=visits(active)+' visite(s) · '+pickups(active)+' retrait(s)'
+ $('visits').textContent=visits(active)+' visite'+(visits(active)>1?'s':'')+' / '+preparation(active)+' à charger / '+pickups(active)+' retrait'+(pickups(active)>1?'s':'')
  $('steps').replaceChildren(...active.stops.map((s,i)=>{
   const button=document.createElement('button'), badge=document.createElement('b'), label=document.createElement('span'), info=document.createElement('small')
   badge.className='pin '+s.kind;badge.textContent=pin(i)
   label.textContent=s.label;info.textContent=[s.slot,s.priority,fmt(s.km)].filter(Boolean).join(' · ')
+  if(s.supply)info.textContent+=' · '+supplyName[s.supply.method]+' · '+s.supply.ref
+  if(s.origin===active.tech)info.textContent+=' · Même technicien'
   label.append(info);button.append(badge,label);button.onclick=()=>select(i)
   return button
  }))
@@ -77,6 +120,7 @@ function select(i){
  const s=active.stops[i], detail=$('detail')
  const precision={street:'rue',city:'commune',postcode:'code postal'}
  detail.textContent=s.source+' · '+s.ref+' · précision : '+(precision[s.precision]||'inconnue')
+ if(s.supply)detail.append(' · '+supplyName[s.supply.method]+' · '+s.supply.ref+' · '+(s.supply.owner||'Aucune source locale confirmée'))
  if(s.kind==='pickup')detail.append(' · Stock et retrait à confirmer.')
  if(s.status==='en_attente_piece')detail.append(' · En attente de pièce.')
  if(s.point && s.kind==='visit'){

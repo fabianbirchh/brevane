@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.dispatch import COLD, Dispatcher
-from analysis.replay import first_tech, rows, site, replan, original as real
+from analysis.replay import first_tech, rows, site, replan, alternatives, original as real
 
 
 def total_km(d):
@@ -69,3 +69,12 @@ for w in (0, 1, 3, 10):
     d, m, _ = replan(dict(per_km=-w))
     x = summary(d, m)
     print(f"  {w:>2} points/km: {x['km']:>6,.0f} km ({(x['km'] - before['km']) / before['km']:+.0%}), waiting part in the van {x['part_in_van']}")
+
+print("\nSecond pass: same appointments, different office priorities")
+for name, engine in alternatives(ours).items():
+    assignments = {r["id"]: t for t, day in engine.booked for _, r in engine.stops(t, day)}
+    stats = summary(engine, assignments)
+    supply = Counter(r["supply"]["method"] for r in engine.stops_all() if r.get("supply"))
+    changes = sum(real[k] != t for k, t in assignments.items())
+    print(f"{name:12} {stats['km']:,.1f} km | {stats['same']} same technician | {stats['specialty']} specialty "
+          f"| {changes} changed | {crowded(engine)} overlaps | {stats['not_working']} off duty | {dict(supply)}")
