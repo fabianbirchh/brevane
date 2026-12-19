@@ -274,14 +274,14 @@ flowchart LR
 
 | File | What it does | State |
 |---|---|---|
-| `app/parts.py` | Suggests parts and learns | Done and measured |
+| `app/parts.py` | Suggests parts and learns | Done and measured; Pau owns it from now on |
 | `app/symptoms.py` | Customer text to fault code | Done and measured |
 | `app/dispatch.py` | Sorts requests by urgency and proposes who goes | Done (Pau) and tested on the December schedule |
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
-| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do; prices come from `analysis/brevane.py` |
-| `app/report.py` | Technician's sentence to parts, minutes and outcome | To do |
-| `app/server.py` | API and pages | To do |
-| `app/static/` | `customer.html`, `office.html`, `technician.html` and a shared style | To do |
+| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau); prices come from `analysis/brevane.py` |
+| `app/report.py` | Technician's sentence to parts, minutes and outcome | To do (Fabian) |
+| `app/server.py` | API and pages | To do (Fabian) |
+| `app/static/` | `customer.html`, `office.html`, `technician.html` and a shared style | To do (Fabian) |
 
 ### API
 Agreed first, so we can work at the same time.
@@ -321,12 +321,15 @@ Each step must work online before the next one starts.
 
 **If we are late, we cut in this order:** payment reminders, map, AI on unclear customer text, learning shown on screen. Steps 1 and 2 and the Lyon case are never cut.
 
-### Who does what (proposal)
+### Who does what
 
-| Fabian | Pau |
-|---|---|
-| `server.py`, `rules.py`, deployment | `dispatch.py` (done), map of the day |
-| The three screens | `report.py`, demo recording |
+| | Fabian | Pau |
+|---|---|---|
+| **Owns** | The three screens, the server that connects them, the AI model, deployment | The parts model, the dispatcher, and the rules behind them |
+| **Files** | `app/server.py`, `app/static/`, `app/report.py` | `app/parts.py`, `app/symptoms.py`, `app/dispatch.py`, `app/rules.py`, `app/geo/` |
+| **Next** | Skeleton online with one request crossing the three screens | Where each part is (vans, warehouses, other site), then the invoice and payment steps, then the map |
+
+Pau's files are plain Python functions that the server calls. If a function changes its name or what it returns, say so before pushing.
 
 Different files, so we do not overwrite each other. Both of us must be able to explain all of it.
 
