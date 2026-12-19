@@ -130,6 +130,16 @@ A is a yearly result. B is mostly hours. C is kilometres on one week. D is one-o
 | Fits the *sauvegarde* | No hiring, nothing above €10,000 | Checked against the court limits in the case |
 | The board's €1M target | Needs a quoting assistant that does not exist yet: €2,181,742 of extra sales × 40% margin = €872,697 | **Scenario, not a result** |
 
+### The projection, as three steps on one slide
+
+| When | What happens | What it is worth | How sure |
+|---|---|---|---|
+| **Now: 90 days in Lyon** (11 Jan–10 Apr 2027) | Paper reports become invoices the same day | Lyon holds €154,297 a year of unbilled work; the pilot costs €4,900, only if it recovers that much | Measured on the data; the pilot proves the share caught |
+| **2027: both sites** | Same app in Paris, parts set aside before dispatch, evidence for the court's recovery plan by 30 June 2027 | **€141,832 a year** net of the licence, plus up to 2,300 technician hours and €570,052 of overdue cash to chase once | Ceiling at full capture; €24,788 + hours if half is caught |
+| **2028–29: quotes in 48 hours** | A quoting assistant, each quote approved by a person | Up to €872,697 a year: €2,181,742 of extra sales × 40% margin | Scenario: a correlation, a tool not built, a margin we assume |
+
+Each step pays for the next and none needs hiring or more than €10,000. Dates and the quote scenario come from the roadmap (PR #11).
+
 On the €1M: quotes sent within two days are accepted more often (42.2% against 26.1% after eleven days). We recomputed the gap for extensions (€315,021) and installations (€611,236) and got the same figures. But it is a correlation, the tool is not built, and the table leaves €4,529 of headroom. At a 35% margin it gives €895,442. Say **"today's product is worth about €140k a year; the road to €1M goes through quotes, and that part is a plan"**. Do not say Sitôt delivers €1M.
 
 ## 7. Three minutes
