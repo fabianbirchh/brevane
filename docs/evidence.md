@@ -60,6 +60,14 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 | Lyon breakdowns requested on the web | 14 of 3,795 | TEL: 2753; MAIL: 807; WhatsApp: 119; COMM: 102; WEB: 14 |
 | Calls that report a breakdown or chase a visit | 49.9% of 32,973 | calls with a reason noted; these are the two things the customer page does |
 
+## Arrival
+
+| Figure | Value | How it is measured |
+|---|---|---|
+| Trip to the customer, Paris | half take 43 min or less; eight in ten take 24 to 78 | 12 months, recorded by the app |
+| Arrivals within N minutes of a fixed 43 min guess | 15 min: 57.8%; 20 min: 71.8%; 30 min: 87.1% | what we would get without asking the technician |
+| When customers call to chase a visit | on the day: 12.1%; the day before: 25.2%; two or more days before: 62.7% | 3,543 Paris calls that match a customer with a pending visit |
+
 ## Paris and Lyon
 
 | Figure | Value | How it is measured |

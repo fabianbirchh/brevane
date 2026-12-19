@@ -44,7 +44,7 @@ flowchart TD
 1. Opens the page and picks one of their own machines from a list.
 2. Picks what fails from the options that fit that machine, or writes it. Two yes/no questions set the urgency: is food at risk, and is the kitchen stopped?
 3. Picks the time slots that suit them.
-4. Sees the status: received, technician assigned, arrival slot, done.
+4. Follows the visit on the same page, without calling. See [below](#when-is-the-technician-coming).
 
 The web is the normal way in. **The phone stays for emergencies**, and the office fills in the same form during the call. Brévane already has a portal, only for Premium customers, and even they used it for just 53 of 624 Paris breakdowns. Ours is open to everyone and must be faster than calling.
 
@@ -57,7 +57,26 @@ The web is the normal way in. **The phone stays for emergencies**, and the offic
 Phone screen, in French, large buttons.
 1. Sees the visits of the day, in order.
 2. Sees for each one the likely parts, how likely, and where each one is: own van, warehouse, a colleague's van or the other site. Can add parts.
-3. At the end, says or writes what was done and confirms what the app understood.
+3. Taps "On my way" when leaving, checks the minutes, and taps "I have arrived" at the door.
+4. At the end, says or writes what was done and confirms what the app understood.
+
+### When is the technician coming?
+Today the customer calls, customer service has no answer and calls the scheduler, who spends 1 h 30 a day on it.
+
+Telling the customer only when the technician leaves would come too late for most: **just 12% of these calls happen on the day of the visit**, 25% the day before and 63% earlier. So the page always has an answer:
+
+| Moment | What the customer sees |
+|---|---|
+| Request sent | "Received", with the date we aim for |
+| Technician assigned | Name, day and two-hour slot |
+| Part missing | "Waiting for a part", and the new date once there is one |
+| "On my way" | "Arriving at about 14:35" |
+| Slot about to pass and nobody has left | "Running late", and the office is warned |
+| Arrived, done | What was done |
+
+**The arrival time comes from the technician.** "On my way" suggests 43 minutes, the usual Paris trip, next to a link that opens the address in their maps app. They correct it with − and + and confirm. A fixed guess would miss by more than 20 minutes in 3 trips out of 10. The customer sees a margin of 10 minutes either side.
+
+The demo shows the change on the customer's screen and as a browser notification if they allow it. Text messages need a paid provider, so they are a next step.
 
 ## 3. The decisions the app makes
 
@@ -195,12 +214,13 @@ Agreed first, so we can work at the same time.
 | `POST /api/requests/{id}/assign` | Office | Technician and slot |
 | `GET /api/technicians/{id}/day` | Technician | Visits of the day, with parts and where they are |
 | `POST /api/requests/{id}/parts` | Technician | Parts added to the load |
+| `POST /api/requests/{id}/travel` | Technician | "On my way" with minutes, or "I have arrived" |
 | `POST /api/requests/{id}/report` | Technician | Text in; parts, minutes and outcome out, to confirm |
 | `POST /api/requests/{id}/close` | Technician | Confirmed report: invoice or return visit |
 | `POST /api/requests/{id}/invoice` | Office | Approve or correct |
 | `GET /api/export/{site}` | Office | Approved invoices in that site's columns |
 
-A request moves through: `received` → `assigned` → `done` → `to_review` or `ready` → `exported`. If a part is missing: `assigned` → `waiting_part` → `assigned`.
+A request moves through: `received` → `assigned` → `on_the_way` → `on_site` → `done` → `to_review` or `ready` → `exported`. If a part is missing: `on_site` → `waiting_part` → `assigned`.
 
 ## 7. Order of work
 
@@ -210,7 +230,7 @@ Each step must work online before the next one starts.
 |---|---|---|
 | 12:30 | **1. Skeleton online** | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
 | 14:30 | **2. The core** | Real parts with stock, recommended technician, report by form, and a correct Paris invoice |
-| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "on my way" and "I have arrived" update the customer; missing part reopens the visit; odds change after closing |
+| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "On my way" with an arrival time, and the customer sees it at once; missing part reopens the visit; odds change after closing |
 | 16:15 | **4. Polish** | Text or dictation read by the AI model, map of the day, clear on a phone |
 | 17:00 | **5. Freeze** | README, AI chart, demo recording and final check |
 | 17:30 | Submission closes | |
@@ -231,7 +251,7 @@ Different files, so we do not overwrite each other. Both of us must be able to e
 1. **The problem (25 s).** 43 visits are waiting for a part this week, and 29 of those parts are already inside the company.
 2. **Customer (25 s).** A Paris restaurant reports a breakdown in three taps.
 3. **Office (25 s).** Likely parts and the recommended technician, with the reasons. One click.
-4. **Technician (45 s).** What to load and where it is. Afterwards, one sentence about what was done.
+4. **Technician (45 s).** What to load and where it is. "On my way", and the customer's phone shows the arrival time. Afterwards, one sentence about what was done.
 5. **Invoice (25 s).** Calculated from the contract, with each line explained. The same for Lyon, with its own prices and format.
 6. **Close (35 s).** What it is worth, what it costs, what comes next.
 

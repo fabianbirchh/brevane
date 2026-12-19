@@ -179,6 +179,26 @@ add("Channels", "Lyon breakdowns requested on the web", f"{n(channel['WEB'])} of
 reason = Counter(a["motif"] for a in table("telephonie/appels_aircall.csv") if a["date_heure"] >= "2025-12-01" and a["motif"])
 add("Channels", "Calls that report a breakdown or chase a visit", f"{pct((reason['nouvelle_panne'] + reason['suivi_intervention']) / sum(reason.values()))} of {n(sum(reason.values()))}", "calls with a reason noted; these are the two things the customer page does")
 
+# --- "When is the technician coming?"
+trips = sorted(travel)
+middle = trips[len(trips) // 2]
+add("Arrival", "Trip to the customer, Paris", f"half take {middle} min or less; eight in ten take {trips[len(trips) // 10]} to {trips[len(trips) * 9 // 10]}", "12 months, recorded by the app")
+add("Arrival", f"Arrivals within N minutes of a fixed {middle} min guess", "; ".join(f"{m} min: {pct(mean(abs(t - middle) <= m for t in trips))}" for m in (15, 20, 30)), "what we would get without asking the technician")
+visits_of = defaultdict(list)
+for r in table("interventions/interventions_idf.csv"):
+    if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01":
+        visits_of[r["client_ref"]].append((datetime.fromisoformat(r["date_demande"]), datetime.fromisoformat(r["debut_intervention"])))
+moment = Counter()
+for a in table("telephonie/appels_aircall.csv"):
+    if a["date_heure"] >= "2025-12-01" and a["motif"] == "suivi_intervention":
+        at = datetime.fromisoformat(a["date_heure"])
+        ahead = [start for asked, start in visits_of.get(a["client_ref"], []) if asked <= at <= start]
+        if ahead:
+            days = (min(ahead).date() - at.date()).days
+            moment["on the day" if days == 0 else "the day before" if days == 1 else "two or more days before"] += 1
+known = sum(moment.values())
+add("Arrival", "When customers call to chase a visit", "; ".join(f"{k}: {pct(moment[k] / known)}" for k in ("on the day", "the day before", "two or more days before")), f"{n(known)} Paris calls that match a customer with a pending visit")
+
 # --- What each site records about a breakdown
 for label, p, l in (
     ("Machine identified", lambda r: r["equipement_id"] in machines, lambda r: r["Matériel"] in machines),
