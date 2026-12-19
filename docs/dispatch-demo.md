@@ -1,0 +1,10 @@
+# Dispatch review
+
+From the repository root, run `python -m app.dispatch_demo` and open `dist/dispatch.html`. This is a read-only export of independent examples for the office. Regenerate after changing the data. The page has no server dependency.
+
+- `Dispatcher.proposals(request, days, now=...)` prefers on-time assignments. Pass several days so it can also look for a replacement date for a P3. A move requires confirmation. Validate the original booking, contract deadline and new customer availability again before committing it. Imported bookings have no original request timestamp.
+- `Dispatcher.candidates` accepts the pairs returned by `PartsModel.suggest` as `parts`. Set `part_ready=True` for a part already delivered. After confirming one proposed handoff, pass `dict(request, pickup=option["pickup"])` to `book` to include the stop in `day_plan`. A pickup leg has a `pickup` key instead of a `request`. Inventory is a snapshot. Check quantities and rendezvous times separately.
+- `approach_km` measures distance from the preceding stop or depot. `km` measures added route distance including any handoff. Neither implies a travel time.
+- `app.opportunities.fill_gaps(engine, tech, on, now)` returns alternatives near an existing route, default radius 5 km. Preventive balances follow the annual client-level calculation in analysis/figures.py. Ambiguous multi-contract accounts are excluded. Leak checks use the same historical filter as the figures. Validate missing records and qualifications first. Do not sum alternative offers across technicians.
+
+Run `python -m unittest analysis.test_dispatch` and `python analysis/dispatch_check.py`. The latter preserves the original 190 time windows. With 11 provisional pickups it estimates 2,756 km versus 3,871 km (29% less). Paris covers 143 visits and Lyon 47. Same-technician returns fall from 68 to 23 out of 90. The original office routes have no recorded pickup legs. The single-technician emergency stress test and gap offers are separate from this replay.

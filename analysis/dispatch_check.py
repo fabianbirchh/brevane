@@ -29,6 +29,7 @@ def request(r):
     on = date.fromisoformat(r["date_prevue"])
     return dict(id=r["planif_id"], site=site[r["agence"]], client=r["client_ref"], label=r["client_nom"], machine=r["equipement_id"],
                 priority=r["priorite"], requested=datetime(on.year, on.month, on.day, 7, 0), plan=coverage(r["client_ref"], r["equipement_id"], on),
+                part_ready=r["statut"] == "planifiee", status=r["statut"], type=r["type"],
                 parts=[(r["piece_attendue"], 1.0)] if r["piece_attendue"] else [], slots=[r["creneau_prevu"]], day=on,
                 origin_tech=first_tech.get(r["intervention_origine"]),
                 source="interventions_planifiees.csv")
@@ -69,7 +70,7 @@ def replan(weights=None):
             mine[q["id"]] = real[q["id"]]  # nobody free in that slot: keep the office's choice
             ours.book(real[q["id"]], q["day"], q["slots"][0], q)
             continue
-        ours.book(best[0]["tech"], q["day"], q["slots"][0], q)
+        ours.book(best[0]["tech"], q["day"], q["slots"][0], dict(q, pickup=best[0]["pickup"]))
         mine[q["id"]] = best[0]["tech"]
     return ours, mine, unplaced
 
@@ -85,8 +86,21 @@ print(f"{'Specialty matches the machine':42}{before['specialty']:>10}{after['spe
 print(f"{'Waiting part already in the van':42}{before['part_in_van']:>10}{after['part_in_van']:>14}   of {waiting} visits with a part")
 print(f"{'Return visit by the same technician':42}{before['same']:>10}{after['same']:>14}   of {before['revisits']} with a known first technician")
 print(f"{'Technician not working that day':42}{before['not_working']:>10}{after['not_working']:>14}   leave, sickness or training in the roster")
-crowded = [(k, len(v)) for (t, on), day in office.booked.items() for k, v in day.items() if len(v) > 1]
-print(f"{'Two-hour slots with 2 or more visits':42}{len(crowded):>10}{0:>14}   one technician, same slot; dispatch.py allows one")
+def crowded(d):
+    return sum(len(v) > 1 for day in d.booked.values() for v in day.values())
+
+
+print(f"{'Two-hour slots with 2 or more visits':42}{crowded(office):>10}{crowded(ours):>14}")
+for branch in site.values():
+    ids = {r["planif_id"] for r in rows if site[r["agence"]] == branch}
+    distances = []
+    for engine in (office, ours):
+        visits = [r for (tech, on) in engine.booked if engine.techs[tech]["site"] == branch
+                  for _, r in engine.stops(tech, on)]
+        assert Counter(r["id"] for r in visits) == Counter(ids)
+        distances.append(sum(engine.day_plan(t, on)["km"] for t, on in engine.booked if engine.techs[t]["site"] == branch))
+    print(f"{branch}: {len(ids)} visits, {distances[0]:.1f} -> {distances[1]:.1f} estimated km, "
+          f"{sum(bool(r.get('pickup')) for r in visits)} provisional pickups, {len(ids.intersection(unplaced))} unplaced")
 print(f"{'Visits counted':42}{len(office.stops_all()):>10}{len(ours.stops_all()):>14}")
 changed = sum(1 for k in real if real[k] != mine[k])
 print(f"\nTechnician changed on {changed} of {len(rows)} visits.")
