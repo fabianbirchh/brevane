@@ -6,6 +6,7 @@ The capture rates are ours, not the data's: they are shown and can be changed. E
 Cash to bring in (overdue invoices, visits still to bill) is shown apart: it is money already earned, not a new result.
 """
 import re
+import threading
 from functools import lru_cache
 
 from analysis import brevane as B
@@ -105,6 +106,11 @@ def cash():
                  how="overdue visit invoices (including VAT)", source="revenue.collection_queue")]
 
 
+_lock = threading.Lock()
+
+
 def summary():
-    return dict(levers=levers(), cash=cash(), target=1_000_000, asof=B.TODAY.isoformat(),
+    with _lock:  # a request during the start waits for the figures instead of working them out again
+        base = dict(levers=levers(), cash=cash())
+    return dict(base, target=1_000_000, asof=B.TODAY.isoformat(),
                 note="Estimates. Base figures from the data; capture rates are our assumptions and can be changed.")

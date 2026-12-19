@@ -2,17 +2,17 @@
 from collections import Counter
 from datetime import date, datetime
 
-from analysis.brevane import table, coverage
+from analysis.brevane import coverage, read, table
 from app.dispatch import Dispatcher
 
 rows = table("interventions/interventions_planifiees.csv")
 site = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
 
 # Who did the first visit, for return visits. Lyon signs with initials: kept only when they name one technician.
-first_tech = {r["intervention_id"]: r["technicien"] for r in table("interventions/interventions_idf.csv") if r["technicien"]}
+first_tech = {r["intervention_id"]: r["technicien"] for r in read("interventions/interventions_idf.csv") if r["technicien"]}
 lyon_initials = Counter(r["initiales"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux")
 by_initials = {r["initiales"]: r["matricule"] for r in table("rh/salaries.csv") if r["site"] == "Vénissieux" and lyon_initials[r["initiales"]] == 1}
-first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in table("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
+first_tech |= {r["N° bon"]: by_initials[r["Tech"]] for r in read("interventions/interventions_lyon.csv") if r["Tech"] in by_initials}
 
 
 def request(r):

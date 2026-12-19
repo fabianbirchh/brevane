@@ -13,8 +13,8 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-DATA = ROOT / "data"
+from analysis import brevane as B
+
 GEO = Path(__file__).resolve().parent / "geo" / "clients.csv"
 
 SITES = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
@@ -40,9 +40,7 @@ COLD = {"Armoire réfrigérée", "Vitrine réfrigérée", "Chambre froide positi
         "Saladette / table réfrigérée", "Machine à glaçons", "Groupe de condensation", "Cellule de refroidissement"}
 
 
-def _table(path):
-    with open(DATA / path, encoding="utf-8-sig", newline="") as f:
-        return list(csv.DictReader(f, delimiter=";" if "_lyon" in path else ","))
+_table = B.table
 
 
 def km(a, b):
@@ -101,7 +99,7 @@ class Dispatcher:
             self.van[r["technicien"]][r["ref"]] = int(r["quantite"])
         self.stock = {site: {r["ref"]: int(r[column] or 0) for r in _table("stock/stock_magasins.csv")}
                       for site, column in (("PARIS", "stock_gennevilliers"), ("LYON", "stock_venissieux"))}
-        self.machines = {r["equipement_id"]: r for r in _table("parc/parc_equipements.csv")}
+        self.machines = B.machines
         self.geo, self.precision = self._load_geo()
         # (tech, day) -> {slot: [requests]}. The office's schedule sometimes puts two or three visits in one
         # two-hour slot; we keep them all, but propose at most one per slot.
