@@ -35,7 +35,7 @@ Last 12 months, to 30 November 2026.
 ## How we work with AI
 
 ```mermaid
-flowchart LR
+flowchart TD
   RAW["Brévane data room<br>20 exports, 15 interviews, 13 memos"] --> READ["Claude Code reads interviews and rules"]
   RAW --> CODE["Python scripts<br>load Paris and Lyon, apply price rules"]
   READ --> CODE
