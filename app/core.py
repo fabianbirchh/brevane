@@ -488,13 +488,13 @@ def travel(req, action, minutes=USUAL_TRIP_MIN):
         _note("technician", "arrived", req)
 
 
-def _learn(req, kind, part):
-    """One more case for the parts model, and how the odds moved. Without a known symptom there is nothing sound to learn."""
+def _learn(req, kind, part, forget=False):
+    """One more case for the parts model, or one taken back, and how the odds moved. Without a known symptom there is nothing sound to learn."""
     m = B.machines.get(req["machine"])
     if not m or kind != "depannage" or not req["code"]:
         return None
     before = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
-    parts_model.learn(req["code"], m["type"], m["marque"], part)
+    (parts_model.forget if forget else parts_model.learn)(req["code"], m["type"], m["marque"], part)
     after = dict(parts_model.suggest(req["code"], m["type"], m["marque"], 3))
     return [dict(ref=ref, before=round(before.get(ref, 0), 4), after=round(p, 4)) for ref, p in after.items()]
 
@@ -540,7 +540,7 @@ def _finalize_visit(req, visit):
     reserved = visit.pop("reserved", None)
     if reserved and reserved[0] not in refs:
         _restock(reserved, 1)
-    if visit["outcome"] == "non_resolu" or visit["missing"]:
+    if visit["outcome"] == "non_resolu" or visit["missing"] or visit.get("failed"):
         return
     if all(ref in B.catalogue for ref in refs):
         visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
@@ -589,6 +589,10 @@ def confirm(req, works):
         req["status"] = "to_review" if in_review(req) else "invoiced"
         _note("customer", "confirmed", req)
     else:
+        for v in req["visits"]:  # the repair did not work: take back what it taught, and teach nothing if its invoice is approved later
+            v["failed"] = True
+            if v["learned"]:
+                v["forgotten"], v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None, forget=True), None
         req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[],
                    need=None, waiting=False, loaded=[])
         _note("customer", "still_broken", req)

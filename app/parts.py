@@ -24,6 +24,14 @@ class PartsModel:
             if part:
                 self.used[level][key][part] += 1
 
+    def forget(self, symptom, kind, brand, part):
+        """Take back one breakdown added with learn(), as if it had never been there."""
+        for level, key in enumerate(self._levels(symptom, kind, brand)):
+            for counts, item in [(self.seen[level], key)] + ([(self.used[level][key], part)] if part else []):
+                counts[item] -= 1
+                if counts[item] <= 0:
+                    del counts[item]
+
     def suggest(self, symptom, kind, brand, top=3):
         """Most likely parts as (reference, share of similar past breakdowns that needed it)."""
         keys = self._levels(symptom, kind, brand)

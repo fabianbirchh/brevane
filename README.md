@@ -106,7 +106,7 @@ Two checks that it really learns: taught with the parts shuffled, it drops to 27
 
 ### The learning loop
 
-Each visit the technician confirms goes into the parts model at once, and the next similar breakdown gets updated odds. The office can open **What the visits have taught the app** ([live](https://sitot.onrender.com/#learn)) to see Brévane's 24 months replayed: each month the model first answers breakdowns it has not seen, and only then learns from them.
+Each visit the technician confirms goes into the parts model at once, and the next similar breakdown gets updated odds. If the customer then says it is still broken, the model forgets that repair. The office can open **What the visits have taught the app** ([live](https://sitot.onrender.com/#learn)) to see Brévane's 24 months replayed: each month the model first answers breakdowns it has not seen, and only then learns from them.
 
 | The model stops learning after | Missing part in its top 3, June to November 2026 |
 |---|---|

@@ -358,3 +358,51 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.load(req, ref)
         self.assertTrue(req["waiting"])
+
+    def odds(self, req):
+        m = core.B.machines[req["machine"]]
+        return core.parts_model.suggest(req["code"], m["type"], m["marque"], 999)
+
+    def test_still_broken_forgets_the_failed_repair(self):
+        req = self.request()
+        before, seen = self.odds(req), deepcopy(core.parts_model.seen)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 60)
+        self.assertNotEqual(self.odds(req), before)
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+        self.assertEqual(core.parts_model.seen, seen)
+        self.assertTrue(core.learning.view(core.requests)["live"][0]["forgotten"])
+
+    def test_still_broken_forgets_the_part_named_on_the_first_visit(self):
+        req = self.request()
+        before = self.odds(req)
+        self.visit(req)
+        core.close(req, "piece_a_commander", [(before[0][0], 1)], 60)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 60)
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
+        self.visit(req)
+        core.close(req, "resolu", [], 60)
+        core.confirm(req, False)  # a second failure must not forget twice
+        self.assertEqual(self.odds(req), before)
+
+    def test_failed_repair_is_not_learned_when_its_invoice_is_approved(self):
+        req = self.request()
+        before = self.odds(req)
+        self.visit(req)
+        core.close(req, "resolu", [(before[0][0], 1)], 540)  # over eight hours: the office checks it
+        core.confirm(req, False)
+        core.approve(req)
+        self.assertEqual(self.odds(req), before)
+
+    def test_a_part_never_seen_is_forgotten_completely(self):
+        req = self.request()
+        before = self.odds(req)
+        new = next(ref for ref in core.B.catalogue if ref not in dict(before))
+        self.visit(req)
+        core.close(req, "resolu", [(new, 1)], 60)
+        self.assertIn(new, dict(self.odds(req)))
+        core.confirm(req, False)
+        self.assertEqual(self.odds(req), before)
