@@ -12,14 +12,20 @@ h2 { font-weight: 500; font-size: 17px; letter-spacing: -0.01em; }
 h3 { font-weight: 500; font-size: 15px; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
+.btn, .chip, .pick, .roles button, .lang button, .stepper button { transition: background-color .15s, border-color .15s, color .15s, transform .08s; }
+.btn:active, .chip:active, .stepper button:active { transform: scale(.97); }
+.btn:hover { background: #000; } .btn.ghost:hover, .chip:hover, .stepper button:hover { background: var(--paper); border-color: var(--ink); } .btn.red:hover { background: #cc2a21; }
+.chip[aria-pressed="true"]:hover { border-color: var(--ink); background: var(--ink); } .chip.urgent[aria-pressed="true"]:hover { background: var(--red); border-color: var(--red); }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .num { font-variant-numeric: tabular-nums; }
 .soft { color: var(--soft); } .faint { color: var(--faint); font-size: 13px; }
 
 /* Top bar */
 .bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: rgba(255,255,255,.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 500; font-size: 19px; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
-.mark { width: 12px; height: 12px; background: var(--red); }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 19px; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; }
+.mark { width: 22px; height: 22px; display: block; }
+.slogan { font-weight: 400; font-size: 14px; letter-spacing: 0; color: var(--faint); margin-left: -4px; }
+@media (max-width: 1100px) { .slogan { display: none; } }
 .roles { display: flex; gap: 2px; padding: 3px; background: var(--mist); border-radius: 999px; margin: 0 auto; }
 .roles button { border: 0; background: none; padding: 6px 16px; border-radius: 999px; color: var(--soft); }
 .roles button[aria-pressed="true"] { background: var(--ink); color: #fff; }
@@ -130,3 +136,40 @@ a { color: inherit; }
   .bar-end { margin-left: auto; }
   main { padding: 20px 14px 80px; }
 }
+
+/* Landing: the one dark band. Five squares light up from "said" to "done". */
+.hero { margin: -28px -20px 0; padding: 60px 20px 48px; background-color: var(--ink); color: #fff;
+  background-image: linear-gradient(rgba(255,255,255,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.055) 1px, transparent 1px); background-size: 44px 44px; background-position: center top; }
+.hero h1 { font-size: clamp(34px, 6.4vw, 54px); letter-spacing: -0.035em; }
+.hero .lede { color: rgba(255,255,255,.68); font-size: 17px; max-width: 42ch; margin-top: 16px; }
+.said { display: grid; grid-template-columns: repeat(5, 1fr); margin-top: 44px; }
+.said div { position: relative; display: grid; gap: 10px; font-size: 13px; color: rgba(255,255,255,.6); }
+.said div::before { content: ""; position: absolute; top: 11px; left: 22px; right: 0; height: 1px; background: rgba(255,255,255,.2); }
+.said div:last-child::before { display: none; }
+.said i { width: 22px; height: 22px; border: 1px solid rgba(255,255,255,.35); background: var(--ink); animation: lit .35s ease-out both; animation-delay: calc(var(--i) * .3s + .35s); }
+.said div:last-child i { animation-name: lit-red; }
+.said div:last-child { color: #fff; }
+@keyframes lit { to { background: #fff; border-color: #fff; } }
+@keyframes lit-red { to { background: var(--red); border-color: var(--red); } }
+.motto { margin-top: 22px; font-size: 13px; color: rgba(255,255,255,.5); }
+.land { margin-top: 32px; }
+
+/* Waiting: the bar on top, blocks where content will be, and a square in a busy button */
+.progress { position: fixed; top: 0; left: 0; z-index: 10; height: 2px; width: 0; background: var(--red); opacity: 0; pointer-events: none; }
+.progress.on { opacity: 1; width: 85%; transition: width 5s cubic-bezier(.1, .7, .2, 1); }
+.progress.done { width: 100%; transition: width .15s, opacity .3s .15s; }
+.sk { height: 64px; border-radius: var(--r); background: linear-gradient(90deg, #ecece9 25%, #f5f5f3 40%, #ecece9 60%); background-size: 300% 100%; animation: sk 1.3s ease-in-out infinite; }
+.sk.title { height: 40px; width: 60%; } .sk.tall { height: 150px; } .sk.stat-sk { height: 96px; }
+@keyframes sk { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.btn.busy { position: relative; color: transparent; }
+.btn.busy::after { content: ""; position: absolute; inset: 0; margin: auto; width: 10px; height: 10px; background: #fff; animation: turn .8s ease-in-out infinite; }
+.btn.ghost.busy::after { background: var(--ink); }
+.pick.busy { opacity: .55; }
+@keyframes turn { 50% { transform: rotate(90deg) scale(.6); } 100% { transform: rotate(180deg); } }
+.notice { background: var(--wait-wash); color: var(--wait); text-align: center; padding: 8px 14px; font-size: 14px; }
+#app.in { animation: in .2s ease-out; }
+@keyframes in { from { opacity: 0; } }
+[data-fresh] { animation: fresh 2.4s ease-out both; }
+@keyframes fresh { 0%, 35% { background-color: var(--red-wash); border-color: var(--red); } }
+@media (prefers-reduced-motion: reduce) { .said i, .sk, .btn.busy::after, #app.in, [data-fresh] { animation-duration: .01s; animation-delay: 0s; animation-iteration-count: 1; } .progress { display: none; } }
+@media (max-width: 860px) { .hero { margin: -20px -14px 0; padding: 40px 14px 36px; } .said div { font-size: 12px; } .said { margin-top: 32px; } }

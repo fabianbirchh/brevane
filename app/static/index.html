@@ -4,20 +4,25 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sitôt · Brévane</title>
+  <meta name="description" content="Sitôt dit, sitôt fait. A breakdown goes from the customer to the office, to the technician and to the invoice.">
+  <meta name="theme-color" content="#171719">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' fill='%23e5352b'/%3E%3Cpath d='M6.5 15 12 9l5.5 6' fill='none' stroke='%23fff' stroke-width='2.6'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
+  <div class="progress" id="progress"></div>
   <header class="bar">
-    <a class="brand" href="#customer"><span class="mark"></span>Sitôt</a>
+    <a class="brand" href="#customer" data-home aria-label="Sitôt dit, sitôt fait">
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="#e5352b"/><path d="M6.5 15 12 9l5.5 6" fill="none" stroke="#fff" stroke-width="2.6"/></svg>
+      <span>Sitôt</span><span class="slogan">dit, sitôt fait</span>
+    </a>
     <nav class="roles" id="roles" aria-label="Screen"></nav>
-    <div class="bar-end">
-      <span class="clock" id="clock"></span>
-      <div class="lang" id="lang" role="group" aria-label="Langue / Language"></div>
-    </div>
+    <div class="bar-end"><div class="lang" id="lang" role="group" aria-label="Langue / Language"></div></div>
   </header>
+  <div class="notice" id="notice" role="status" hidden></div>
   <main id="app"></main>
   <script src="app.js"></script>
 </body>
