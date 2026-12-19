@@ -46,7 +46,7 @@ flowchart TD
   CHECK -- "Yes: 98% Paris, 90% Lyon" --> PICK(["<b>Fabian and Pau</b> pick the problem and the idea"])
   PICK --> TEST{{"Does it work on visits it has not seen?"}}
   TEST -- "No: drop the claim" --> PICK
-  TEST -- "Yes: missing part in our top 3, 71%" --> PLAN["<b>ARCHITECTURE</b><br>Claude Code: one plan, the API, who owns each file"]
+  TEST -- "Yes: right type of part 95%, exact reference 71%" --> PLAN["<b>ARCHITECTURE</b><br>Claude Code: one plan, the API, who owns each file"]
   PLAN --> F["<b>FABIAN</b><br>Claude Code<br>Screens, server, report reader,<br>parts model, invoice export"]
   PLAN --> P["<b>PAU</b><br>Claude Code and Codex<br>Who goes, distances, van kit,<br>invoice and payment rules"]
   F --> QA{{"<b>QA</b><br>Automated tests, Codex reviews, full path in a browser"}}
@@ -117,18 +117,19 @@ In the week of 1 December, 43 visits are waiting for a part. For **29 of them, t
 
 ## Which part will be missing?
 
+**From one sentence by the customer and the machine it is about, our own model suggests the right type of part 95% of the time, and the exact reference 71%.**
+
 A missing part is what sends a technician back a second time. We trained a small model from zero on Brévane's past visits. It suggests three parts for each breakdown, shows how reliable the suggestion is and costs nothing to run.
 
 We tested it on 1,898 visits of June to November 2026 that stopped for lack of a part, none of which it had seen.
 
-| Way of choosing three parts | Missing part found |
-|---|---|
-| The brand's three most used parts | 38.1% |
-| The three most used on that machine type and brand | 50.8% |
-| A neural network trained on the same data | 70.1% |
-| **Our model** | **71.4%** (95% interval 69.3 to 73.4%) |
+| Way of choosing three parts | Right type of part | Exact reference |
+|---|---|---|
+| The brand's three most used parts | 50.2% | 38.1% |
+| The three most used on that machine type and brand | 68.9% | 50.8% |
+| **Our model** | **95.1%** | **71.4%** |
 
-The neural network is level with ours, so we kept the simpler one. The [model card](docs/model.md) has every test, including Claude on the same task, and what the model does not do.
+A neural network trained on the same data finds the exact reference 70.1% of the time, level with ours, so we kept the simpler one. We also tried 48 variants of our model: the best reaches 72.4%, because the data does not say which reference of that type it is. The [model card](docs/model.md) has every test, including Claude on the same task, and what the model does not do.
 
 <details>
 <summary><strong>It learns from every visit</strong></summary>
