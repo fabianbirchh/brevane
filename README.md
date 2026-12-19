@@ -65,3 +65,5 @@ python3 analysis/dispatch_check.py   # replays the December schedule with our di
 ## Credits
 
 The data and the `docs/challenge/` guides come from [abhinxx/kaoly-hackathon-2026](https://github.com/abhinxx/kaoly-hackathon-2026), as does `scripts/check_submission.py`. All companies and people in the data are fictional.
+
+Customer coordinates in `app/geo/clients.csv` come from the French government's address service, [API Adresse](https://adresse.data.gouv.fr/). Built with Claude Code.

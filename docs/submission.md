@@ -18,7 +18,7 @@ Saturday 19 December 2026. Full rules in [challenge/04-rules-and-submission.md](
 - [ ] Public repo, with the links and the chart at the top of `README.md`
 - [ ] App URL, online and with no login
 - [ ] Demo link that opens without asking for access
-- [ ] Chart of how we built with AI: in `README.md` and uploaded separately on BuilderBase
+- [ ] Chart of how we built with AI: in `README.md` and uploaded separately on BuilderBase. It must show which models and tools we used and why, how we split the work, and the path from data to deployment
 
 ## How it is scored
 

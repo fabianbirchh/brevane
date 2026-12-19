@@ -23,6 +23,8 @@ We solve this one journey from start to end. We do not touch quotes, contract re
 
 One web app with three screens and no login. A switch at the top changes between them.
 
+**Screens are in French**, the language of the people who use them, with an English switch for the jury.
+
 ```mermaid
 flowchart TD
   C["CUSTOMER<br>picks the machine, says what fails,<br>picks when we can come"] --> S["Code finds the fault code,<br>the contract and the likely parts"]
@@ -60,7 +62,7 @@ The web is the normal way in. **The phone stays for emergencies**, and the offic
 4. Sees what is pending payment, what is late, and the next step for each one.
 
 ### Technician
-Phone screen, in French, large buttons.
+Phone screen, large buttons.
 1. Sees the visits of the day, in order.
 2. Sees for each one the likely parts, how likely, and where each one is: own van, warehouse, a colleague's van or the other site. Can add parts.
 3. Taps "On my way" when leaving, checks the minutes, and taps "I have arrived" at the door.
@@ -111,6 +113,8 @@ Confirming on the spot also prevents disputes. Each "I am under contract" compla
 
 French law gives a business €40 per late invoice plus interest, if its invoices and terms say so. We show it only as something to check with Brévane's lawyer, and never add it on our own.
 
+**The pending list starts with the real overdue visit invoices** of both sites, each with its next step, so the office screen is useful from the first minute and not only for new requests.
+
 What it is worth: this brings cash in sooner. It does not raise the yearly result. The day counts are our proposal and can be changed.
 
 ## 3. The decisions the app makes
@@ -132,11 +136,18 @@ What it is worth: this brings cash in sooner. It does not raise the yearly resul
 3. Then the one that has waited longest.
 
 ### Who goes: closest, then best equipped
-Only technicians of that site who work that day and are free in one of the customer's slots. Among them, in this order:
-1. **Closest:** already has a visit that day in the same postcode, or else in the same département.
-2. **Best equipped:** the most likely part is already in the van.
-3. Higher technical level.
-4. Fewer visits that day.
+Only technicians of that site who work that day and are free in one of the customer's slots. Each one gets points, and the screen shows where they come from:
+
+| Reason | Points |
+|---|---|
+| Arrives before the promised deadline | +100 |
+| Carries a likely part in the van | up to +40, by how likely the part is |
+| Did the first visit, for a return visit | +15 |
+| Senior, or experienced | +10, +5 |
+| Each visit already booked that day | −5 |
+| Each kilometre of detour | −3 |
+
+Specialty (refrigeration or kitchen) is shown but gives no points: in the data, technicians of the other specialty fix it the first time just as often.
 
 **Nearby jobs on the same day.** When the customer offers several slots, we suggest the one where a technician will already be nearby. 85% of Paris breakdowns have another one in the same postcode requested within a day, so there are usually several candidates and the part breaks the tie.
 
@@ -184,7 +195,22 @@ Every confirmed visit adds one case to the counts, so the next similar breakdown
 - **99.8% accuracy on customer text.** The texts are synthetic and repetitive. Real customers write worse.
 - **That every return visit disappears.** At most 37% of stalled breakdowns had the part both predicted and in stock, and only if all three parts were always loaded.
 
-## 5. Paris and Lyon
+## 5. What it is worth
+
+Brévane needs about €1M a year. This does not deliver all of it, and the lines below must not be added up.
+
+| What | Size | Kind | What we assume |
+|---|---|---|---|
+| Visits never billed and Lyon parts not charged | €131k + €72k a year | Yearly result | The report is digital and complete on both sites. Paris still loses €49k with its app, so not all of it comes back |
+| Return visits avoided | Up to 1,475 a year, about 2,300 hours | Time | 37% of stalled breakdowns, 1.5 hours each. Worth about €200k only if those hours are sold at the labour rate |
+| Lyon invoices charged by mistake to contract customers | 320 invoices, €48k a year | Disputes avoided | The contract is applied before the invoice goes out |
+| Calls asking when the technician is coming | 1 h 30 a day for the Paris scheduler | Time | The customer's page answers |
+| Overdue visit invoices | €562k | Cash, once | Chased from day one |
+| Kilometres | 30% fewer, estimated | Time and fuel | Straight-line estimate on one week |
+
+**Price and contract for the CEO:** still to write. It needs no hiring and no investment above €10k.
+
+## 6. Paris and Lyon
 
 Same screens, same steps, two outputs. We do not merge the two systems.
 
@@ -210,7 +236,7 @@ Same screens, same steps, two outputs. We do not merge the two systems.
 
 We have no access to Sage or EBP. We export files with their columns and say so.
 
-## 6. How it is built
+## 7. How it is built
 
 ```mermaid
 flowchart LR
@@ -266,13 +292,13 @@ Agreed first, so we can work at the same time.
 
 A request moves through: `received` → `assigned` → `on_the_way` → `on_site` → `done` → `to_review` or `ready` → `invoiced` → `paid`. `done` lasts until the customer answers or two working days pass; "still broken" sends it back to `received`. If a part is missing: `on_site` → `waiting_part` → `assigned`.
 
-## 7. Order of work
+## 8. Order of work
 
 Each step must work online before the next one starts.
 
 | By | Step | Done when |
 |---|---|---|
-| 12:30 | **1. Skeleton online** | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
+| 12:30 | **1. Skeleton online.** The rules ask for this in the first hour: it is our first risk | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
 | 14:30 | **2. The core** | Real parts with stock, recommended technician, report by form, and a correct Paris invoice |
 | 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "On my way" with an arrival time, and the customer sees it at once; missing part reopens the visit; odds change after closing; customer confirms and the office sees the payment as pending |
 | 16:15 | **4. Polish** | Text or dictation read by the AI model, map of the day, clear on a phone |
@@ -285,12 +311,12 @@ Each step must work online before the next one starts.
 
 | Fabian | Pau |
 |---|---|
-| `rules.py`, `server.py`, deployment | `customer.html`, `technician.html`, shared style |
-| `office.html` | `report.py`, demo recording |
+| `server.py`, `rules.py`, deployment | `dispatch.py` (done), map of the day |
+| The three screens | `report.py`, demo recording |
 
 Different files, so we do not overwrite each other. Both of us must be able to explain all of it.
 
-## 8. The demo, in three minutes
+## 9. The demo, in three minutes
 
 1. **The problem (25 s).** 43 visits are waiting for a part this week, and 29 of those parts are already inside the company.
 2. **Customer (25 s).** A Paris restaurant reports a breakdown in three taps.
@@ -299,13 +325,13 @@ Different files, so we do not overwrite each other. Both of us must be able to e
 5. **Close and invoice (25 s).** The customer confirms it works and sees each line explained; the office sees it as pending payment. The same for Lyon, with its own prices and format.
 6. **Close (35 s).** What it is worth, what it costs, what comes next.
 
-## 9. What we leave out
+## 10. What we leave out
 
 Told as next steps, not built: live traffic, text messages, online payment, sending the reminders by email, quotes, contract renewals, warranty claims, and a live connection to Sage and EBP.
 
-## 10. Still open
+## 11. Still open
 
-- [ ] **AI model key.** Only the technician's sentence needs it. Sponsors may offer free credits: ask them. Without a key, the technician confirms with buttons and we do not say that AI reads the report.
+- [ ] **AI model key: needed, decide by 13:00.** Without it the running product uses no generative AI at all, in a hackathon about AI-native companies, and we lose the technician's spoken report, which is the organisers' own first example. Sponsors may offer free credits. The buttons stay as the fallback if the model fails.
 - [ ] **Product name:** Premier Coup, unless we find something better.
 - [ ] **Price and contract** for the pitch.
 - [ ] **Two real cases** for the demo, one per site.
