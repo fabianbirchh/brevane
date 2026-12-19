@@ -5,6 +5,8 @@ No AI model here. Prices and contract rules come from analysis/brevane.py, which
 and 90% of the Lyon visit invoices (docs/figures.md). Every line says why it is charged and where the rule
 comes from, so the customer and the office can check it.
 """
+import csv
+import io
 import math
 import re
 from datetime import date, timedelta
@@ -17,7 +19,7 @@ REVIEW_ABOVE_HT = 1000   # our own threshold: above it a person approves the inv
 MAX_MINUTES = 8 * 60
 # A part was fitted: past participles, or "remplacement" followed by a reference. "Devis remplacement" or
 # "proposer remplacement" (a quote to do) do not count.
-REPLACED = re.compile(r"\b(chang[ée]e?s?|remplac[ée]e?s?|remplace\s+r[ée]f|pos[ée]e?s?|mont[ée]e?s?)\b|remplacement\s+[A-Z]{4,5}-", re.I)
+_REPLACED = re.compile(r"\b(chang[ée]e?s?|remplac[ée]e?s?|remplace\s+r[ée]f|pos[ée]e?s?|mont[ée]e?s?)\b|remplacement\s+[A-Z]{4,5}-", re.I)
 
 SITE_NAME = {"PARIS": "Gennevilliers", "LYON": "Vénissieux"}
 PRICES = "grille_tarifaire_2026.md"
@@ -29,9 +31,17 @@ _staff = {r["matricule"]: r for r in B.table("rh/salaries.csv")}
 _chain = {r["id_client"]: r["enseigne_groupe"] for r in B.table("crm/clients_idf_sellsy.csv") if r["enseigne_groupe"]}
 
 
+NOT_DONE = re.compile(r"(devis|non|pas|propos|pr[ée]voir|[àa] faire|[àa] commander)\W+(\w+\W+){0,2}$", re.I)
+
+
+def replaced(text):
+    """True when the report says a part was fitted; "devis remplacement", "non remplacée" do not count."""
+    return any(not NOT_DONE.search(text[max(0, m.start() - 40):m.start()]) for m in _REPLACED.finditer(text))
+
+
 def money(x):
-    """Each line is rounded to the cent, as on a real invoice; amount_due rounds the total, so one visit in
-    54,219 differs by one cent."""
+    """Each line is rounded to the cent, as on a real invoice; amount_due rounds the total, so a few visits
+    with fractional quantities differ by one cent (analysis/rules_check.py counts them)."""
     return round(x + 1e-9, 2)
 
 
@@ -86,7 +96,8 @@ def invoice(visit):
             charged = not plan
             why = f"return visit without contract: labour charged ({PRICES})" if charged else f"return visit: labour {covered}"
         line("Main d'œuvre", hours, hourly if charged else 0, hours * hourly if charged else 0, why if charged else covered)
-    for ref, qty in visit.get("parts", []):
+    billable = kind in ("depannage", "revisite") and status not in ("annulee", "client_absent")
+    for ref, qty in visit.get("parts", []) if billable else []:
         part = B.catalogue.get(ref)
         if not part:
             line(f"Pièce {ref}", qty, 0, 0, "not in the catalogue: a person must price it")
@@ -119,7 +130,7 @@ def doubts(visit, inv=None, report=""):
     stalled = visit.get("outcome") == "piece_a_commander"  # then the report names the part to order, not one fitted
     if named - confirmed and not stalled:
         why.append("the report names " + ", ".join(sorted(named - confirmed)) + " but it is not in the confirmed parts")
-    if report and REPLACED.search(report) and not confirmed:
+    if report and replaced(report) and not confirmed:
         why.append("the report says a part was replaced, but no part is confirmed")
     if inv["total_ht"] > REVIEW_ABOVE_HT:
         why.append(f"total above €{REVIEW_ABOVE_HT} excl. VAT")
@@ -169,8 +180,10 @@ def payment_step(due, today, client=None, disputed=False):
             now = dict(days=days, step=step, who=who)
         elif next_ is None:
             next_ = dict(days=days, step=step, who=who, on=due + timedelta(days=days))
-    if now and now["who"] == "automatic" and (disputed or client in _chain):
-        now = dict(now, who="person", why="disputed invoice" if disputed else f"chain customer ({_chain[client]}): a person handles it")
+    if disputed or client in _chain:
+        why = "disputed invoice" if disputed else f"chain customer ({_chain[client]}): a person handles it"
+        now = now and dict(now, who="person", why=why)
+        next_ = next_ and dict(next_, who="person", why=why)
     return dict(late_days=late, step=now, next=next_)
 
 
@@ -179,13 +192,15 @@ def overdue_visit_invoices(today):
     rows = []
     for r in B.paris_invoices:
         due = B.day(r["date_echeance"])
-        if r["nature"] == "intervention" and not r["date_reglement"] and due and due < today:
+        paid = B.day(r["date_reglement"])
+        if r["nature"] == "intervention" and (not paid or paid > today) and due and due < today:
             rows.append(dict(number=r["numero"], site="PARIS", client=r["client_ref"], visit=r["intervention_id"],
                              ttc=B.number(r["montant_ttc"]), due=due, reminders=int(r["nb_relances"] or 0),
                              source=f"factures_idf_sage.csv, {r['numero']}"))
     for r in B.lyon_invoices:
         due = B.day(r["Echéance"])
-        if r["Nature"] == "INTERVENTION" and not r["Réglée le"] and due and due < today:
+        paid = B.day(r["Réglée le"])
+        if r["Nature"] == "INTERVENTION" and (not paid or paid > today) and due and due < today:
             rows.append(dict(number=r["N° pièce"], site="LYON", client=r["Code client"], visit=r["Réf. bon"],
                              ttc=B.number(r["Total TTC"]), due=due, reminders=int(r["Relances"] or 0),
                              source=f"factures_lyon_ebp.csv, {r['N° pièce']}"))
@@ -202,25 +217,27 @@ EBP = ["N° pièce", "Date", "Code client", "Nature", "Réf. bon", "Total HT", "
 
 def _fr(x):
     """1140.5 -> '1 140,50', as EBP writes it."""
-    whole, cents = f"{x:.2f}".split(".")
-    return f"{int(whole):,}".replace(",", " ") + "," + cents
+    sign = "-" if x < 0 else ""
+    whole, cents = f"{abs(x):.2f}".split(".")
+    return sign + f"{int(whole):,}".replace(",", " ") + "," + cents
 
 
 def export(site, invoices):
     """Approved invoices as text in the site's own columns: Sage (commas) for Paris, EBP (semicolons,
     decimal commas, dd/mm/yyyy) for Lyon. The number is provisional: the accounting software gives the real one."""
-    out = []
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter="," if site == "PARIS" else ";", lineterminator="\n")
     if site == "PARIS":
-        out.append(",".join(SAGE))
+        w.writerow(SAGE)
         for i, inv in enumerate(invoices, 1):
             row = [f"PROV-{i:04d}", inv["day"].isoformat(), inv["client"], "", "intervention", inv["visit"] or "",
                    inv["contract"]["contract_id"] or "", f"{inv['total_ht']:.2f}", f"{inv['vat']:.2f}",
                    f"{inv['total_ttc']:.2f}", inv["due"].isoformat(), "", "0"]
-            out.append(",".join(row))
+            w.writerow(row)
     else:
-        out.append(";".join(EBP))
+        w.writerow(EBP)
         for i, inv in enumerate(invoices, 1):
             row = [f"PROV-LY-{i:04d}", f"{inv['day']:%d/%m/%Y}", inv["client"], "INTERVENTION", inv["visit"] or "",
                    _fr(inv["total_ht"]), _fr(inv["total_ttc"]), f"{inv['due']:%d/%m/%Y}", "", ""]
-            out.append(";".join(row))
-    return "\n".join(out) + "\n"
+            w.writerow(row)
+    return buf.getvalue()

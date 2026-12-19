@@ -19,18 +19,16 @@ from analysis import brevane as B
 from app import rules
 
 visits = [v for v in B.load_visits() if v["day"]]
-same = mismatch = 0
-for v in visits:
-    if abs(rules.invoice(v)["total_ht"] - v["due"]) < 0.01:
-        same += 1
-    else:
-        mismatch += 1
-print(f"1. Same total as amount_due: {same:,} of {len(visits):,} visits ({mismatch} differ)")
+cents = lambda x: round(x * 100)
+gap = Counter(abs(cents(rules.invoice(v)["total_ht"]) - cents(v["due"])) for v in visits)
+print(f"1. Same total as amount_due: {gap[0]:,} of {len(visits):,} visits; "
+      + ", ".join(f"{n} differ by {c} cent(s)" for c, n in sorted(gap.items()) if c) + " (rounding per line)")
 
 for site in ("PARIS", "LYON"):
-    billed = [v for v in visits if v["site"] == site and v["billed"] is not None and v["type"] in ("depannage", "revisite", "controle_etancheite")]
+    billed = [v for v in visits if v["site"] == site and v["billed"] is not None and not v["inferred"]
+              and v["type"] in ("depannage", "revisite", "controle_etancheite")]
     ok = sum(abs(rules.invoice(v)["total_ht"] - v["billed"]) <= 1 for v in billed)
-    print(f"2. {site}: our invoice equals the real one (within €1) on {ok / len(billed):.1%} of {len(billed):,}")
+    print(f"2. {site}: our invoice equals the real one (within €1), invoices linked by visit number, on {ok / len(billed):.1%} of {len(billed):,}")
 
 year = [v for v in visits if B.SINCE <= v["day"] <= B.TODAY and v["status"] == "terminee" and v["type"] in ("depannage", "revisite")]
 reasons = Counter()
