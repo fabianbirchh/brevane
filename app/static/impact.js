@@ -20,6 +20,10 @@ const LEVER = () => ({
   van_kit: [T('Kit du camion : retours évités', 'Van kit: return visits avoided'), T('Même budget par camion, d’autres pièces : des heures de technicien libérées, qui ne rapportent que si elles vont à du travail facturé.', 'Same budget per van, different parts: technician hours freed, worth money only if they go to billable work.')],
 });
 const SCREEN = () => ({ money: T('Factures', 'Invoices'), visits: T('Visites', 'Visits'), parts: T('Pièces', 'Parts'), plan: T('Planning', 'Plan') });
+// The kit is the only lever that asks for money first: its one-off cost against the limit, and a first step that fits under it.
+const switchLine = (s) => `<br><span>${T(`Pour changer les ${s.vans} camions : ${money0(s.cost)} une fois, non déduits du montant annuel. Au-delà de ${money0(s.limit)}, il faut l’accord du tribunal.`,
+  `To switch all ${s.vans} vans: ${money0(s.cost)} once, not taken off the yearly figure. Above ${money0(s.limit)} it needs court approval.`)}${s.first.vans ? ` <strong>${T(`Commencer par ${plural(s.first.vans, 'camion', 'camions')} à ${s.first.site} : ${money0(s.first.cost)}.`,
+  `Start with ${plural(s.first.vans, 'van', 'vans')} in ${s.first.site}: ${money0(s.first.cost)}.`)}</strong>` : ''}</span>`;
 
 function impactTotal() {
   return I.data.levers.reduce((a, l) => a + l.base * I.rate[l.key], 0);
@@ -33,7 +37,7 @@ function viewImpact() {
   if (!d || !S.meta) return `<div class="desk">${skeleton(1, 'title')}${skeleton(3, 'tall')}</div>`;
   const n0 = (x) => Math.round(x).toLocaleString(locale()), total = impactTotal();
   const base = (l) => l.unit === 'hours' ? `${n0(l.count)} h<br><span class="faint">${money0(l.base)}</span>` : `${money0(l.base)}<br><span class="faint">${n0(l.count)}</span>`;
-  const rows = d.levers.map((l) => `<tr><td><strong>${LEVER()[l.key][0]}</strong><br><span class="faint">${LEVER()[l.key][1]}</span><br><span class="faint">${T('Base : ', 'Base: ')}${h(l.how)} · ${h(l.source)}</span></td>
+  const rows = d.levers.map((l) => `<tr><td><strong>${LEVER()[l.key][0]}</strong><br><span class="faint">${LEVER()[l.key][1]}</span><br><span class="faint">${T('Base : ', 'Base: ')}${h(l.how)} · ${h(l.source)}</span>${l.switch ? switchLine(l.switch) : ''}</td>
     <td class="r nw num">${base(l)}</td>
     <td class="r nw"><input class="impactrate" type="number" min="0" max="100" step="5" data-key="${l.key}" value="${Math.round(100 * I.rate[l.key])}" aria-label="${T('Part captée', 'Share captured')}" style="width:4.5em"> %</td>
     <td class="r nw num"><strong id="imp-${l.key}">${money0(l.base * I.rate[l.key])}</strong></td>
