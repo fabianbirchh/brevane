@@ -1,5 +1,7 @@
 # The plan
 
+**Premier Coup** (working name). In French, *du premier coup* means "at the first try": fixed on the first visit, billed right the first time.
+
 **From breakdown to invoice with no phone calls and no paper: the right technician, with the right part.**
 
 The case is in [understanding-brevane.md](understanding-brevane.md). The measurements quoted here are in [evidence.md](evidence.md) and [figures.md](figures.md).
@@ -40,14 +42,14 @@ flowchart TD
 
 ### Customer
 1. Opens the page and picks one of their own machines from a list.
-2. Picks what fails from the options that fit that machine, or writes it.
+2. Picks what fails from the options that fit that machine, or writes it. Two yes/no questions set the urgency: is food at risk, and is the kitchen stopped?
 3. Picks the time slots that suit them.
 4. Sees the status: received, technician assigned, arrival slot, done.
 
-The web is the normal way in. **The phone stays for emergencies**, and the office fills in the same form during the call. Brévane already has a portal and 54 of 12,331 Paris breakdowns came through it, so ours must be faster than calling.
+The web is the normal way in. **The phone stays for emergencies**, and the office fills in the same form during the call. Brévane already has a portal, only for Premium customers, and even they used it for just 53 of 624 Paris breakdowns. Ours is open to everyone and must be faster than calling.
 
 ### Office
-1. Sees each request with its contract, priority and likely parts.
+1. Sees the requests sorted by urgency, each with its contract, priority and likely parts.
 2. Sees up to three technicians, best first, with the reasons. Confirms in one click or picks another.
 3. Reviews only the invoices marked as doubtful.
 
@@ -68,16 +70,33 @@ Phone screen, in French, large buttons.
 | What the technician did | AI model turns the sentence into parts, minutes and outcome | Technician confirms |
 | How much to bill | Contract and price list, in code | Office, when there is a doubt |
 
-### Who goes
+### Which request goes first: urgency
+1. P1 first: food at risk or the kitchen stopped during service. Then P2, then P3. These are Brévane's own definitions.
+2. Within each level, the one whose deadline is closest: 4 hours for a Premium P1, 24 or 48 working hours for Confort and Essentiel, same day for a P1 and 24 hours for a P2 without a contract.
+3. Then the one that has waited longest.
+
+### Who goes: closest, then best equipped
 Only technicians of that site who work that day and are free in one of the customer's slots. Among them, in this order:
-1. The most likely part is already in the van.
-2. They already have a visit that day in the same postcode, or else the same département.
+1. **Closest:** already has a visit that day in the same postcode, or else in the same département.
+2. **Best equipped:** the most likely part is already in the van.
 3. Higher technical level.
 4. Fewer visits that day.
 
-The order is our own judgement, not something the data proves. The screen shows the reasons.
+**Nearby jobs on the same day.** When the customer offers several slots, we suggest the one where a technician will already be nearby. 85% of Paris breakdowns have another one in the same postcode requested within a day, so there are usually several candidates and the part breaks the tie.
 
-This is how we handle routes: **choosing who goes, not ordering the stops**. A Paris technician makes about two visits a day, each with a two-hour slot. In 81% of breakdowns another technician was in the same postcode that day.
+We group by place and not by type of fault. Two similar breakdowns rarely need the same part: 82 of 2,442 pairs did. The exception is a return visit, where the part is already known.
+
+The order is our own judgement, not something the data proves. The screen shows the reasons. A Paris technician makes about two visits a day, each with a two-hour slot, so **choosing who goes matters more than ordering the stops**.
+
+### Why not just renew the van kit
+All 62 vans carry the same list of 36 references from 2019. It holds 29% of the parts that breakdowns need, and only 6% of those that stall them.
+
+| | Parts needed that it covers | One unit of each, per van |
+|---|---|---|
+| Kit of 2019 | 29% | €1,241 |
+| The 36 most used parts | 66% | €4,071 |
+
+A better kit works, but filling 62 vans costs about €250,000 and Brévane cannot invest more than €10,000 without approval. So we load what each visit is likely to need, starting with parts the company already owns. The new kit list comes free from the same counts, and it is our next step for the CEO.
 
 ### When an invoice is doubtful
 - The machine is not identified, so we cannot be sure of the contract.
@@ -110,12 +129,25 @@ Every confirmed visit adds one case to the counts, so the next similar breakdown
 
 Same screens, same steps, two outputs. We do not merge the two systems.
 
+**What Paris records and Lyon does not**, in finished breakdowns:
+
+| | Paris | Lyon | How the app fills the gap |
+|---|---|---|---|
+| Machine identified | 95% | 54% | The customer picks it from their list |
+| Priority | 100% | 69% | The two urgency questions |
+| Type of fault | 73% | Never | The customer's answer, or their text |
+| Time of arrival | 100% | Never | "I have arrived" button |
+| Travel time | 100% | Never | "On my way" button |
+| Report | App | Paper, typed 9 days later on average | Same phone screen as Paris |
+
+**What both already have**, and is all the app needs to start: addresses, machines, contracts, warehouse and van stock, technicians' calendar and the 1-5 December schedule, where every visit names its machine and technician. Distance is worked out from the postcode, so Lyon does not need past travel times.
+
+**What stays different:**
+
 | | Paris | Lyon |
 |---|---|---|
 | Prices | Call-out €79, labour €92/h | Call-out €69, labour €86/h |
 | Invoice export | Sage columns, commas | EBP columns, semicolons and decimal commas |
-| Machine | Already identified | Picked from the customer's list, so no more "le frigo cuisine" |
-| Contract | Visible | Now visible too |
 
 We have no access to Sage or EBP. We export files with their columns and say so.
 
@@ -178,7 +210,7 @@ Each step must work online before the next one starts.
 |---|---|---|
 | 12:30 | **1. Skeleton online** | A request sent on the customer page appears in the office and then on the technician's phone, on the public URL |
 | 14:30 | **2. The core** | Real parts with stock, recommended technician, report by form, and a correct Paris invoice |
-| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; missing part reopens the visit; odds change after closing |
+| 15:30 | **3. Both sites and learning** | Lyon case with its own prices and export; "on my way" and "I have arrived" update the customer; missing part reopens the visit; odds change after closing |
 | 16:15 | **4. Polish** | Text or dictation read by the AI model, map of the day, clear on a phone |
 | 17:00 | **5. Freeze** | README, AI chart, demo recording and final check |
 | 17:30 | Submission closes | |
@@ -209,8 +241,8 @@ Told as next steps, not built: live traffic, text messages, payment chasing, quo
 
 ## 10. Still open
 
-- [ ] **AI model key.** Only the technician's sentence needs it. Ask for sponsor credits. Without a key, the technician confirms with buttons and we do not say that AI reads the report.
-- [ ] **Product name.**
+- [ ] **AI model key.** Only the technician's sentence needs it. Sponsors may offer free credits: ask them. Without a key, the technician confirms with buttons and we do not say that AI reads the report.
+- [ ] **Product name:** Premier Coup, unless we find something better.
 - [ ] **Price and contract** for the pitch.
 - [ ] **Two real cases** for the demo, one per site.
 - [ ] **Ask the organisers** whether the sales pitch to the CEO is scored.

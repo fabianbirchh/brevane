@@ -29,6 +29,15 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 | Visits waiting for a part, 1-5 December | 43 | status `en_attente_piece` |
 | Of those, the part is already inside the company | 29 | own warehouse: 15; a van of the same site: 8; the other site's warehouse: 5; a van of the other site: 1. Stock count of November: a unit may be reserved |
 
+## Van kit
+
+| Figure | Value | How it is measured |
+|---|---|---|
+| References in the kit | 36 | the same list in all 62 vans; 27.2% of its lines are at zero in the November count |
+| Needed parts that are on the kit list | 29.2% | of 2,527 since 1 June 2026 |
+| Stalled breakdowns whose part is on the kit list | 5.8% | the kit almost never helps with the breakdowns that stall |
+| Comparison: the 36 most used parts instead | 65.6% | chosen on visits before 1 June 2026. One unit of each costs €4,071 a van against €1,241 for today's list |
+
 ## Assignment
 
 | Figure | Value | How it is measured |
@@ -37,6 +46,8 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 | Fixed on the first visit, confirmé technicians | 69.5% of 3,700 | cause not found: 4.2%. Paris, 12 months |
 | Fixed on the first visit, junior technicians | 63.2% of 3,404 | cause not found: 10.1%. Paris, 12 months |
 | Breakdowns with another technician in the same postcode that day | 80.8% of 12,217 | Paris, 12 months. We do not know whether that technician was free |
+| Pairs with the same fault, machine type and brand that needed the same part | 82 of 2,442 | requested within 2 days of each other, Paris, 12 months. Grouping by fault does not help |
+| Breakdowns with another one in the same postcode requested within a day | 84.7% | Paris, 12 months. Grouping by place does help |
 | Travel recorded, Paris | 16,250 hours, 48 min a visit | 12 months. The minutes do not change with distance in this data, so we cannot promise a saving in minutes. Lyon records no travel |
 | Visits per technician and day, Paris | 2.1 | with so few stops, choosing who goes matters more than ordering the stops |
 
@@ -44,6 +55,18 @@ The models learn from visits before 1 June 2026 and are scored on the six months
 
 | Figure | Value | How it is measured |
 |---|---|---|
+| Breakdowns of Premium contracts requested on the existing portal | 53 of 624 | Paris. Only Premium customers have access to it today |
 | Paris breakdowns requested on the existing portal | 54 of 12,331 | telephone: 8877; email: 2606; commercial: 399; whatsapp: 395; portail: 54 |
 | Lyon breakdowns requested on the web | 14 of 3,795 | TEL: 2753; MAIL: 807; WhatsApp: 119; COMM: 102; WEB: 14 |
 | Calls that report a breakdown or chase a visit | 49.9% of 32,973 | calls with a reason noted; these are the two things the customer page does |
+
+## Paris and Lyon
+
+| Figure | Value | How it is measured |
+|---|---|---|
+| Machine identified | Paris 95.2%; Lyon 54.5% | finished breakdowns, 24 months |
+| Priority | Paris 100.0%; Lyon 69.4% | finished breakdowns, 24 months |
+| Fault code | Paris 73.4%; Lyon no such column | finished breakdowns, 24 months |
+| Time of arrival | Paris 100.0%; Lyon no such column | finished breakdowns, 24 months |
+| Travel time | Paris 100.0%; Lyon no such column | finished breakdowns, 24 months |
+| Planned visits with machine and technician identified | Paris 143 of 143; Lyon 47 of 47 | 1-5 December schedule: from here on both sites have what the app needs |

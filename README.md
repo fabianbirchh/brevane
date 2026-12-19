@@ -1,4 +1,6 @@
-# Brévane 2.0
+# Premier Coup
+
+Fixed on the first visit, billed right the first time. Built for Brévane Froid & Cuisine.
 
 Kaoly Hackathon, Paris, 19 December 2026.
 

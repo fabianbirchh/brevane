@@ -67,8 +67,15 @@ def trained(history):
     return model
 
 
+_asked = {}
+
+
 def hit(model, c, top=3):
-    return c["part"] in [p for p, _ in model.suggest(c["symptom"], c["kind"], c["brand"], top)]
+    """Many breakdowns share symptom, type and brand, so each question is asked once per model."""
+    key = (model, c["symptom"], c["kind"], c["brand"])
+    if key not in _asked:
+        _asked[key] = [p for p, _ in model.suggest(*key[1:], 5)]
+    return c["part"] in _asked[key][:top]
 
 
 model = trained(past)
@@ -99,6 +106,17 @@ warehouse = {r["ref"]: {"PARIS": int(r["stock_gennevilliers"]), "LYON": int(r["s
 hits = [c for c in stalled if hit(model, c)]
 add("Parts", "Correctly predicted parts in stock at the site's own warehouse", pct(mean(warehouse[c["part"]][c["site"]] > 0 for c in hits)), "November 2026 stock count: predicting is not enough, the part must be there")
 add("Parts", "Stalled breakdowns with the part predicted and in stock", pct(sum(warehouse[c["part"]][c["site"]] > 0 for c in hits) / len(stalled)), "upper bound for return visits avoided, if all 3 suggested parts were always loaded")
+
+# --- The standard van kit of 2019
+kit = {r["ref"] for r in table("stock/stock_vehicules.csv") if int(r["quantite_cible_kit"]) > 0}
+lines = [r for r in table("stock/stock_vehicules.csv") if int(r["quantite_cible_kit"]) > 0]
+needed = [c["part"] for c in recent if c["part"]]
+best = [p for p, _ in Counter(c["part"] for c in past if c["part"]).most_common(len(kit))]
+cost = lambda refs: f"€{n(sum(number(catalogue[p]['prix_achat_ht']) for p in refs))}"
+add("Van kit", "References in the kit", n(len(kit)), f"the same list in all {len({r['technicien'] for r in lines})} vans; {pct(mean(int(r['quantite']) == 0 for r in lines))} of its lines are at zero in the November count")
+add("Van kit", "Needed parts that are on the kit list", pct(mean(p in kit for p in needed)), f"of {n(len(needed))} since 1 June 2026")
+add("Van kit", "Stalled breakdowns whose part is on the kit list", pct(mean(c["part"] in kit for c in stalled)), "the kit almost never helps with the breakdowns that stall")
+add("Van kit", f"Comparison: the {len(kit)} most used parts instead", pct(mean(p in best for p in needed)), f"chosen on visits before 1 June 2026. One unit of each costs {cost(best)} a van against {cost(kit)} for today's list")
 
 # --- Parts that visits are waiting for this week
 staff = {r["matricule"]: r for r in table("rh/salaries.csv")}
@@ -134,18 +152,46 @@ for r in table("interventions/interventions_idf.csv"):
         around[(r["debut_intervention"][:10], postcode.get(r["client_ref"]))].add(r["technicien"])
 near = [len(around[(r["debut_intervention"][:10], postcode.get(r["client_ref"]))] - {r["technicien"]}) > 0 for r in year]
 add("Assignment", "Breakdowns with another technician in the same postcode that day", f"{pct(mean(near))} of {n(len(near))}", "Paris, 12 months. We do not know whether that technician was free")
+by_fault, by_place = defaultdict(list), defaultdict(list)
+for r in year:
+    if r["equipement_id"] in machines:
+        m = machines[r["equipement_id"]]
+        one = (day(r["date_demande"]), r["client_ref"], next((p for p in PART_REF.findall(r["compte_rendu"].upper()) if p in catalogue), None))
+        by_place[postcode.get(r["client_ref"])].append(one)
+        if r["code_panne"] not in ("", "AUTRE"):
+            by_fault[(m["marque"], m["type"], r["code_panne"])].append(one)
+twins = [(a, b) for g in by_fault.values() for i, a in enumerate(g) for b in g[i + 1:] if a[1] != b[1] and abs((a[0] - b[0]).days) <= 2]
+add("Assignment", "Pairs with the same fault, machine type and brand that needed the same part", f"{n(sum(a[2] is not None and a[2] == b[2] for a, b in twins))} of {n(len(twins))}", "requested within 2 days of each other, Paris, 12 months. Grouping by fault does not help")
+neighbours = [any(b[1] != a[1] and abs((a[0] - b[0]).days) <= 1 for b in g) for g in by_place.values() for a in g]
+add("Assignment", "Breakdowns with another one in the same postcode requested within a day", pct(mean(neighbours)), "Paris, 12 months. Grouping by place does help")
 travel = [int(r["trajet_min"]) for r in table("interventions/interventions_idf.csv") if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01" and r["trajet_min"].strip()]
 add("Assignment", "Travel recorded, Paris", f"{n(sum(travel) / 60)} hours, {mean(travel):.0f} min a visit", "12 months. The minutes do not change with distance in this data, so we cannot promise a saving in minutes. Lyon records no travel")
 per_day = Counter((r["technicien"], r["debut_intervention"][:10]) for r in table("interventions/interventions_idf.csv") if r["statut"] == "terminee" and r["debut_intervention"] >= "2025-12-01")
 add("Assignment", "Visits per technician and day, Paris", f"{mean(per_day.values()):.1f}", "with so few stops, choosing who goes matters more than ordering the stops")
 
 # --- How customers reach Brévane today
+premium = [r for r in paris if r["date_demande"] >= "2025-12-01" and coverage(r["client_ref"], r["equipement_id"], day(r["date_demande"])) == "Premium"]
+add("Channels", "Breakdowns of Premium contracts requested on the existing portal", f"{n(sum(r['canal'] == 'portail' for r in premium))} of {n(len(premium))}", "Paris. Only Premium customers have access to it today")
 channel = Counter(r["canal"] for r in paris if r["date_demande"] >= "2025-12-01")
 add("Channels", "Paris breakdowns requested on the existing portal", f"{n(channel['portail'])} of {n(sum(channel.values()))}", "; ".join(f"{k}: {v}" for k, v in channel.most_common()))
 channel = Counter(r["Canal"] for r in lyon if day(r["Date demande"]) >= SINCE)
 add("Channels", "Lyon breakdowns requested on the web", f"{n(channel['WEB'])} of {n(sum(channel.values()))}", "; ".join(f"{k}: {v}" for k, v in channel.most_common()))
 reason = Counter(a["motif"] for a in table("telephonie/appels_aircall.csv") if a["date_heure"] >= "2025-12-01" and a["motif"])
 add("Channels", "Calls that report a breakdown or chase a visit", f"{pct((reason['nouvelle_panne'] + reason['suivi_intervention']) / sum(reason.values()))} of {n(sum(reason.values()))}", "calls with a reason noted; these are the two things the customer page does")
+
+# --- What each site records about a breakdown
+for label, p, l in (
+    ("Machine identified", lambda r: r["equipement_id"] in machines, lambda r: r["Matériel"] in machines),
+    ("Priority", lambda r: r["priorite"], lambda r: r["Prio"]),
+    ("Fault code", lambda r: r["code_panne"] not in ("", "AUTRE"), None),
+    ("Time of arrival", lambda r: len(r["debut_intervention"]) > 10, None),
+    ("Travel time", lambda r: r["trajet_min"].strip(), None),
+):
+    a = pct(mean(bool(p(r)) for r in paris))
+    b = pct(mean(bool(l(r)) for r in lyon)) if l else "no such column"
+    add("Paris and Lyon", label, f"Paris {a}; Lyon {b}", "finished breakdowns, 24 months")
+where = Counter(("Paris" if r["agence"] == "Gennevilliers" else "Lyon", r["equipement_id"] in machines and r["technicien"] in staff) for r in schedule)
+add("Paris and Lyon", "Planned visits with machine and technician identified", "; ".join(f"{s} {where[(s, True)]} of {where[(s, True)] + where[(s, False)]}" for s in ("Paris", "Lyon")), "1-5 December schedule: from here on both sites have what the app needs")
 
 text = ["# Evidence behind the plan", "", "Generated by `python3 analysis/evidence.py`. Do not edit by hand.", "",
         "The models learn from visits before 1 June 2026 and are scored on the six months after, which they have not seen.", ""]
