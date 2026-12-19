@@ -375,6 +375,20 @@ function officeParts(o, found) {
       rows.map((r) => `<tr><td><strong>${h(r.customer.name)}</strong></td><td>${h(partName(r.parts[0] ? r.parts[0].name : r.need))}<br><span class="faint">${h(r.need)}</span></td><td>${place(r.found)}</td><td class="nw">${r.day ? `${dayName(r.day)}, ${r.slot.slice(0, 5)}` : ''}<br><span class="faint">${r.tech ? h(r.tech.name) : ''}</span></td><td>${prioTag(r.priority)}</td><td class="r">${action(r)}</td></tr>`))}
     ${vanKit()}</section>`;
 }
+// What changing the kits costs, and the van-by-van way under the court's €10k limit (kit.switch in app/kit.py).
+function kitSwitch(w) {
+  const steps = w.steps.map((x) => T(`${h(x.name)} : ${x.per_week} camions par semaine (${money0(x.week_cost)}), ${plural(x.weeks, 'semaine', 'semaines')}`,
+    `${h(x.name)}: ${x.per_week} vans a week (${money0(x.week_cost)}), ${plural(x.weeks, 'week', 'weeks')}`)).join(T(' ; ', '; '));
+  return `<div class="card stack"><h3>${T('Changer de kit', 'Switching the kit')}</h3>
+    ${table(['', '>' + T('Montant', 'Amount')], [
+      [T(`Achat des pièces ajoutées, ${w.steps.reduce((a, x) => a + x.vans, 0)} camions`, `Buying the added parts, ${w.steps.reduce((a, x) => a + x.vans, 0)} vans`), money0(w.buy)],
+      [T('Pièces retirées, rendues au magasin', 'Parts taken out, back to the warehouse'), '− ' + money0(w.back)],
+      [`<strong>${T('Trésorerie nette', 'Net cash')}</strong>`, `<strong>${money0(w.net)}</strong>`]].map(([a, b]) => `<tr><td>${a}</td><td class="r num">${b}</td></tr>`))}
+    <p>${T(`Tout d’un coup, c’est ${money0(w.buy)} à sortir : au-dessus de ${money0(w.limit)}, il faut l’accord du tribunal (procédure de sauvegarde). Sans dépense d’un coup : changer au réassort hebdomadaire, camion par camion, en commençant par le site qui évite le plus de retours par euro. ${steps}. Tout est changé en ${plural(w.weeks, 'semaine', 'semaines')}, aucune semaine au-dessus de ${money0(w.limit)}.`,
+      `All at once it is ${money0(w.buy)} to pay out: above ${money0(w.limit)} the court must approve (safeguard procedure). Without a one-off spend: switch at the weekly refill, van by van, starting with the site that avoids most return visits per euro. ${steps}. Every van has switched after ${plural(w.weeks, 'week', 'weeks')}, no week above ${money0(w.limit)}.`)}</p>
+    <p class="faint">${T(`Par camion : ${w.steps.map((x) => `${h(x.name)} ${money0(x.van_buy)} achetés, ${money0(x.van_net)} net`).join(', ')}. Hypothèse : les pièces retirées servent au magasin à la place d’un achat ; sinon la trésorerie nette est l’achat complet. Seuil : docs/challenge/01-context-and-mission.md, ligne 49.`,
+      `A van: ${w.steps.map((x) => `${h(x.name)} ${money0(x.van_buy)} bought, ${money0(x.van_net)} net`).join(', ')}. Assumption: the parts taken out are used by the warehouse instead of a purchase; if not, the net cash is the full purchase. Limit: docs/challenge/01-context-and-mission.md, line 49.`)}</p></div>`;
+}
 // Van kit (app/kit.py): the same money in each van, spent on the parts that stop breakdowns. Loaded once; the €/hour is editable.
 function vanKit() {
   const k = S.kit;
@@ -395,8 +409,9 @@ function vanKit() {
       `<tr><td>${T('Coût et place par camion', 'Cost and room a van')}</td><td class="r num">${money0(k.budget)} · ${k.current_units} ${T('pièces', 'parts')}</td><td class="r num">${money0(s.cost)} · ${s.units} ${T('pièces', 'parts')}</td></tr>`]))}
     <div class="card stack"><p><strong class="num">≈ ${n0(visits)}</strong> ${T('retours évités par an', 'return visits avoided a year')} · <strong class="num">≈ ${n0(hours)} h</strong> ${T('de technicien', 'of technician time')} · <strong class="num" id="kit-eur">≈ ${money0(k.sites.reduce((a, s) => a + s.hours_year * S.kitRate[s.site], 0))}</strong> ${T('par an, estimation', 'a year, estimated')}</p>
       <div class="chips">${k.sites.map((s) => `<label class="faint">${h(s.name)}, € / h <input class="kitrate" type="number" min="0" step="1" data-site="${s.site}" value="${S.kitRate[s.site]}" style="width:5em"></label>`).join(' ')}</div>
-      <p class="faint">${T(`Hypothèses : une panne dont la pièce est dans le camion se répare à la première visite ; une unité de chaque pièce, réassortie tous les ${k.restock_days} jours, et chaque usage en prend une ; pas de compresseur (trop encombrant, notre choix) ; ${k.hours_per_return} h par retour (8 900 h pour 5 744 retours, trajets de Paris seulement : un minimum) ; l’heure vaut le tarif de main-d’œuvre (grille_tarifaire_2026.md), modifiable. Le même argent reste dans chaque camion. Pour changer, achat unique des pièces ajoutées : ${k.sites.map((s) => `${h(s.name)} ${money0(s.switch_buy)} pour ${s.vans} camions`).join(', ')} ; les pièces retirées (${money0(k.sites.reduce((a, s) => a + s.switch_back, 0))}) retournent au magasin et y sont utilisées. On peut changer camion par camion.`,
-        `Assumptions: a breakdown whose part is in the van is fixed on the first visit; one unit of each part, refilled every ${k.restock_days} days, and each use takes one; no compressor (too bulky, our choice); ${k.hours_per_return} h a return visit (8,900 h for 5,744 return visits, Paris travel only: a floor); an hour is worth the labour list price (grille_tarifaire_2026.md), editable. The same money stays in each van. To switch, a one-off purchase of the added parts: ${k.sites.map((s) => `${h(s.name)} ${money0(s.switch_buy)} for ${s.vans} vans`).join(', ')}; the parts taken out (${money0(k.sites.reduce((a, s) => a + s.switch_back, 0))}) go back to the warehouse and are used from there. Vans can switch one at a time.`)} ${T('Sources : ', 'Sources: ')}${h(k.source)}.</p></div>
+      <p class="faint">${T(`Hypothèses : une panne dont la pièce est dans le camion se répare à la première visite ; une unité de chaque pièce, réassortie tous les ${k.restock_days} jours, et chaque usage en prend une ; pas de compresseur (trop encombrant, notre choix) ; ${k.hours_per_return} h par retour (8 900 h pour 5 744 retours, trajets de Paris seulement : un minimum) ; l’heure vaut le tarif de main-d’œuvre (grille_tarifaire_2026.md), modifiable. Le même argent reste dans chaque camion.`,
+        `Assumptions: a breakdown whose part is in the van is fixed on the first visit; one unit of each part, refilled every ${k.restock_days} days, and each use takes one; no compressor (too bulky, our choice); ${k.hours_per_return} h a return visit (8,900 h for 5,744 return visits, Paris travel only: a floor); an hour is worth the labour list price (grille_tarifaire_2026.md), editable. The same money stays in each van.`)} ${T('Sources : ', 'Sources: ')}${h(k.source)}.</p></div>
+    ${kitSwitch(k.switch)}
     ${k.sites.map((s) => `<details><summary>${h(s.name)}${T(' : ', ': ')}${T(`${s.added.length} pièces à ajouter, ${s.removed.length} à retirer`, `${s.added.length} parts to add, ${s.removed.length} to take out`)}</summary>
       <h3>${T('À ajouter', 'Add')}</h3>${table(head, [parts(s.added)])}<h3>${T('À retirer', 'Take out')}</h3>${table(head, [parts(s.removed)])}</details>`).join('')}</div>`;
 }
@@ -668,7 +683,7 @@ function render(force) {
   const a = document.activeElement;
   if (!force && a && ['TEXTAREA', 'INPUT', 'SELECT'].includes(a.tagName)) return;
   chrome();
-  const html = S.role === 'learn' ? viewLearn() : S.role === 'impact' ? viewImpact() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
+  const html = S.role === 'learn' ? viewLearn() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
   if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
   S.quiet = false; S.opened = null;
 }
@@ -676,7 +691,6 @@ async function refresh(force) {
   try {
     if (!S.meta) S.meta = await api('/api/meta');
     if (S.role === 'learn') await loadLearning();
-    else if (S.role === 'impact') await loadImpact();
     else if (S.role === 'office') S.office = await api('/api/office');
     else if (S.role === 'tech') {
       if (!S.techs.length) S.techs = await api('/api/technicians');
@@ -714,7 +728,6 @@ const fix = (d, change) => { const v = S.office.billed.find((r) => r.id === d.id
 
 const ACTIONS = {
   ...LEARN_ACTIONS,
-  ...IMPACT_ACTIONS,
   enter: (d) => { S.customer = d.ref; S.form = newForm(); },
   leave: () => { S.customer = null; S.mine = null; },
   machine: (d) => { S.form = { ...newForm(), machine: d.id, step: 2 }; S.opened = 2; },

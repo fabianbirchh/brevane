@@ -15,7 +15,6 @@ import core
 import export
 import learning
 import report
-from app import million
 from app.scenarios import snapshot
 from app import kit as van_kit
 from app.live_state import State
@@ -166,9 +165,6 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
-        if url.path == "/api/million":
-            # Historical data only, computed once (warmed at start): no need for the live request lock.
-            return self._api(million.summary, lock=False)
         if url.path == "/api/scenarios":
             # The replay uses only the historical export. Never hold the live request lock here.
             compress = "gzip" in [s.strip() for s in self.headers.get("Accept-Encoding", "").split(",")]
@@ -209,7 +205,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     learning.start()
     van_kit.proposal()  # 1-2 s once, so the office's van kit card opens at once
-    threading.Thread(target=million.summary, daemon=True).start()  # about 10 s once, so the €1M page opens at once
+    threading.Thread(target=snapshot, args=(True,), daemon=True).start()  # about 25 s once on Render, so Compare opens at once
     state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
     state.restore()
     port = int(os.environ.get("PORT", 8000))

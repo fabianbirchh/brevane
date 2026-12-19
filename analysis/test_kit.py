@@ -54,6 +54,14 @@ class VanKit(unittest.TestCase):
             for part in s["added"] + s["removed"]:
                 self.assertRegex(part["source"], r"^stock/catalogue_pieces\.csv, row \d+$")
 
+    def test_switch_van_by_van_stays_under_the_court_limit(self):
+        w = self.p["switch"]
+        self.assertEqual(w["net"], w["buy"] - w["back"])
+        self.assertEqual(sum(x["per_week"] * x["weeks"] >= x["vans"] for x in w["steps"]), len(w["steps"]))
+        for x in w["steps"]:
+            self.assertLessEqual(x["week_cost"], w["limit"])
+            self.assertGreater(x["per_week"] + 1, w["limit"] / x["van_buy"])  # no room left for one more van that week
+
 
 if __name__ == "__main__":
     unittest.main()
