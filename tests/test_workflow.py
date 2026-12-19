@@ -1,0 +1,191 @@
+"""Run with python3 -m unittest discover -s tests. No network or AI calls."""
+import sys
+import unittest
+from copy import deepcopy
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+import core
+
+
+class WorkflowTests(unittest.TestCase):
+    def setUp(self):
+        isolated = patch.multiple(core, requests={}, log=[], _counter=[0],
+                                  parts_model=deepcopy(core.parts_model))
+        bookings = patch.object(core.dispatcher, "booked", deepcopy(core.dispatcher.booked))
+        isolated.start()
+        self.addCleanup(isolated.stop)
+        bookings.start()
+        self.addCleanup(bookings.stop)
+
+    def request(self, site="PARIS", days=()):
+        customer = next(c for c in core.examples() if c["site"] == site and not c["plan"])
+        machine = core.customer_view(customer["ref"])["machines"][0]
+        return core.create(customer["ref"], machine["id"], machine["codes"][0],
+                           "", "P2", days, [])
+
+    def choice(self, req):
+        p = core.proposals(req)[0]
+        return p["tech"], p["day"], p["slot"]
+
+    def visit(self, req):
+        core.assign(req, *self.choice(req))
+        core.travel(req, "leave", 25)
+        core.travel(req, "arrive")
+
+    def test_assignment_retry_and_conflicting_booking(self):
+        first, second = self.request(), self.request()
+        choice = self.choice(first)
+        core.assign(first, *choice)
+        core.assign(first, *choice)
+        booked = [r for r in core.dispatcher.stops_all() if r["id"] == first["id"]]
+        self.assertEqual(len(booked), 1)
+        with self.assertRaises(ValueError):
+            core.assign(second, *choice)
+        self.assertEqual(second["status"], "received")
+
+    def test_customer_confirmation_waits_for_office(self):
+        req = self.request()
+        self.visit(req)
+        core.close(req, "resolu", [], 540)
+        core.confirm(req, True)
+        self.assertEqual(req["status"], "to_review")
+        self.assertTrue(req["works"])
+        self.assertEqual(core.office()["counts"]["owed"], 0)
+        with self.assertRaises(ValueError):
+            core.paid(req)
+        core.approve(req)
+        self.assertEqual(req["status"], "invoiced")
+        core.paid(req)
+        self.assertEqual(req["status"], "paid")
+
+    def test_office_first_still_requires_customer(self):
+        req = self.request()
+        self.visit(req)
+        core.close(req, "resolu", [], 540)
+        core.approve(req)
+        self.assertEqual(req["status"], "done")
+        core.confirm(req, True)
+        self.assertEqual(req["status"], "invoiced")
+
+    def test_future_visit_and_prices(self):
+        for site, total in (("PARIS", 217), ("LYON", 198)):
+            with self.subTest(site=site):
+                req = self.request(site, [core.DAYS[1].isoformat()])
+                core.assign(req, *self.choice(req))
+                self.assertIn(req["id"], [r["id"] for r in core.day_of(req["tech"])])
+                core.travel(req, "leave")
+                core.travel(req, "arrive")
+                core.close(req, "resolu", [], 61)
+                self.assertEqual(req["visits"][0]["invoice"]["total"], total)
+                core.confirm(req, True)
+                self.assertEqual(req["status"], "invoiced")
+
+    def test_missing_part_then_return_and_dispute(self):
+        req = self.request()
+        self.visit(req)
+        ref = next(iter(core.B.catalogue))
+        core.close(req, "piece_a_commander", [(ref, 1)], 60)
+        self.assertEqual(req["status"], "waiting_part")
+        self.assertEqual(req["need"], ref)
+        self.visit(req)
+        core.close(req, "resolu", [(ref, 1)], 60)
+        core.confirm(req, False)
+        self.assertEqual(req["status"], "received")
+        self.assertEqual(req["kind"], "revisite")
+        self.visit(req)
+        core.close(req, "resolu", [], 60)
+        core.confirm(req, True)
+        self.assertEqual(req["status"], "invoiced")
+        self.assertEqual(len(req["visits"]), 3)
+
+    def test_invalid_or_repeated_close_has_no_side_effects(self):
+        req = self.request()
+        self.visit(req)
+        seen = deepcopy(core.parts_model.seen)
+        with self.assertRaises(ValueError):
+            core.close(req, "resolu", [], "oops")
+        self.assertEqual(core.parts_model.seen, seen)
+        core.close(req, "resolu", [], 60)
+        with self.assertRaises(ValueError):
+            core.close(req, "resolu", [], 60)
+        self.assertEqual(len(req["visits"]), 1)
+
+    def test_invalid_assignment_leaves_calendar_unchanged(self):
+        req = self.request()
+        tech, day, slot = self.choice(req)
+        before = deepcopy(core.dispatcher.booked)
+        for choice in (("unknown", day, slot), (tech, day, "bad-slot"),
+                       (tech, core.NOW.date().isoformat(), core.SLOTS[0])):
+            with self.subTest(choice=choice), self.assertRaises(ValueError):
+                core.assign(req, *choice)
+        self.assertEqual(core.dispatcher.booked, before)
+        self.assertEqual(req["status"], "received")
+
+    def test_stale_actions_cannot_reopen_paid_visit(self):
+        req = self.request()
+        self.visit(req)
+        core.close(req, "resolu", [], 60)
+        core.confirm(req, True)
+        core.paid(req)
+        for action, arg in ((core.confirm, False), (core.travel, "arrive")):
+            with self.assertRaises(ValueError):
+                action(req, arg)
+        self.assertEqual(req["status"], "paid")
+
+    def test_review_on_first_visit_blocks_entire_invoice(self):
+        req = self.request()
+        self.visit(req)
+        core.close(req, "non_resolu", [], 540)
+        self.visit(req)
+        core.close(req, "resolu", [], 60)
+        core.confirm(req, True)
+        self.assertEqual(req["status"], "to_review")
+        core.approve(req)
+        self.assertEqual(req["status"], "invoiced")
+
+    def test_return_without_date_does_not_break_office(self):
+        core._seed()
+        req = next(r for r in core.requests.values() if r["waiting"])
+        ref = req["need"]
+        core.travel(req, "arrive")
+        core.close(req, "piece_a_commander", [(ref, 1)], 60)
+        office = core.office()
+        self.assertIn(req["id"], [r["id"] for r in office["stuck"]])
+        self.assertIn(req["id"], [r["id"] for r in office["queue"]])
+
+    def test_new_missing_part_is_visible_until_loaded(self):
+        req = self.request()
+        self.visit(req)
+        ref = next(iter(core.B.catalogue))
+        core.close(req, "piece_a_commander", [(ref, 1)], 45)
+        self.assertEqual([r["id"] for r in core.awaited()], [req["id"]])
+        core.assign(req, *self.choice(req))
+        core.load(req, ref)
+        self.assertEqual(core.awaited(), [])
+        self.assertEqual(req["need"], ref)
+
+    def test_bad_request_does_not_poison_office_queue(self):
+        paris, lyon = self.request(), self.request("LYON")
+        for client, priority, slots in ((lyon["client"], "P2", []),
+                                        (paris["client"], "P4", []),
+                                        (paris["client"], "P2", ["invalid"])):
+            with self.subTest(client=client, priority=priority, slots=slots):
+                with self.assertRaises(ValueError):
+                    core.create(client, paris["machine"], paris["code"], "", priority, [], slots)
+        self.assertEqual(len(core.office()["queue"]), 2)
+
+    def test_invalid_parts_do_not_change_invoice_or_history(self):
+        req = self.request()
+        self.visit(req)
+        ref = next(iter(core.B.catalogue))
+        for qty in (-1, 0, float("nan"), float("inf")):
+            with self.subTest(qty=qty), self.assertRaises(ValueError):
+                core.close(req, "resolu", [(ref, qty)], 60)
+        self.assertEqual(req["visits"], [])
+        core.close(req, "resolu", [], 540)
+        before = deepcopy(req["visits"])
+        with self.assertRaises(ValueError):
+            core.correct(req, 0, 60, [(ref, -1)])
+        self.assertEqual(req["visits"], before)
