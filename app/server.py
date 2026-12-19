@@ -14,6 +14,11 @@ import core
 import export
 import learning
 import report
+from app.scenarios import snapshot
+from app import kit as van_kit
+from app.live_state import State
+
+state = None
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
@@ -40,6 +45,24 @@ def get(path, query):
 
 
 def post(path, body):
+    result = _change(path, body)
+    if state is not None and path not in ("/api/understand", "/api/dispatch"):
+        state.save()
+    return result
+
+
+def _change(path, body):
+    if path == "/api/availability":
+        core.live.availability(body["tech"], body["day"], body["absent"] is True)
+        return dict(ok=True)
+    if path == "/api/dispatch":
+        if "cap" in body:
+            if body["cap"] not in (0, 2, 5, 8, None):
+                raise ValueError("Invalid margin")
+            core.live.cap = body["cap"]
+        if "auto" in body:
+            core.live.auto = body["auto"] is True
+        return dict(auto=core.live.auto)
     if path == "/api/requests":
         req = core.create(body["customer"], body["machine"], body.get("code"), body.get("text", ""), body.get("priority", "P2"),
                           body.get("days", []), body.get("slots", []), body.get("by", "customer"))
@@ -51,13 +74,21 @@ def post(path, body):
         raise KeyError(path)
     req, action = core.requests[m[1]], m[2]
     if action == "assign":
-        core.assign(req, body["tech"], body["day"], body["slot"])
+        core.assign(req, body["tech"], body["day"], body["slot"], body.get("replace") is True, body.get("owner"), body.get("consent"))
+    elif action == "cancel":
+        core.live.cancel(req)
+    elif action == "receive":
+        core.live.receive(req, body["ref"])
+    elif action == "delay":
+        if body.get("tech") != req["tech"]:
+            raise ValueError("Technician changed")
+        core.live.delay(req, body["minutes"])
     elif action == "parts":
         core.load(req, body["ref"])
     elif action == "reserve":
         core.reserve(req, body["on"])
     elif action == "travel":
-        core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN))
+        core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN), body.get("tech"))
     elif action == "close":
         core.close(req, body["outcome"], [(p["ref"], p.get("qty", 1)) for p in body.get("parts", [])], body["minutes"], body.get("text", ""))
     elif action == "confirm":
@@ -109,9 +140,11 @@ def read_report(rid, text):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def _send(self, status, body, kind="application/json; charset=utf-8", download=None):
+    def _send(self, status, body, kind="application/json; charset=utf-8", download=None, compressed=False):
         self.send_response(status)
         self.send_header("Content-Type", kind)
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         if download:
@@ -131,6 +164,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/scenarios":
+            # The replay uses only the historical export. Never hold the live request lock here.
+            compress = "gzip" in [s.strip() for s in self.headers.get("Accept-Encoding", "").split(",")]
+            try:
+                payload = snapshot(compress)
+            except ValueError as exc:
+                return self._send(422, json.dumps(dict(error=str(exc))).encode())
+            return self._send(200, payload, compressed=compress)
+        if url.path == "/api/kit":
+            # Historical data only, computed once: no need for the live request lock.
+            return self._api(van_kit.proposal, lock=False)
         if m := re.fullmatch(r"/api/export/(paris|lyon)", url.path):
             with core.lock:
                 name, body = export.invoices(core.requests, m[1].upper(), core.NOW.date(), core.B.machines)
@@ -159,6 +203,9 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     learning.start()
+    van_kit.proposal()  # 1-2 s once, so the office's van kit card opens at once
+    state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
+    state.restore()
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("SITOT_HOST", "0.0.0.0"), port), Handler).serve_forever()
