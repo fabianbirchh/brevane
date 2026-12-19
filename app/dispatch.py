@@ -32,7 +32,8 @@ WORK_DAY = (8, 18)  # working hours count from 8:00 to 18:00, Monday to Friday
 # as often (cold machines 69.9% against 68.9%, kitchen 67.0% both). It is shown, not scored.
 # same_tech is kept as common sense, not as proof: in Paris return visits the same technician fixed 85.7%
 # (126 visits) and another one 89.5% (5,153).
-WEIGHTS = dict(on_time=100, part_in_van=40, specialty=0, senior=10, confirmed=5, same_tech=15, per_visit=-5, per_km=-3)
+# urgent_hour counts only for P1: with food at risk or the kitchen stopped, each hour of waiting costs the customer.
+WEIGHTS = dict(on_time=100, part_in_van=40, specialty=0, senior=10, confirmed=5, same_tech=15, per_visit=-5, per_km=-3, urgent_hour=-4)
 
 # Machine types that need refrigeration skills; the rest are kitchen equipment.
 COLD = {"Armoire réfrigérée", "Vitrine réfrigérée", "Chambre froide positive", "Chambre froide négative",
@@ -197,7 +198,7 @@ class Dispatcher:
                         continue
                     if self.busy(t["id"], on, slot):
                         continue
-                    options.append(self._score(t, on, slot, request, needs_cold, kind, end))
+                    options.append(self._score(t, on, slot, request, needs_cold, kind, end, (start - now).total_seconds() / 3600))
         options.sort(key=lambda o: -o["score"])
         best, seen = [], set()
         for o in options:  # one proposal per technician
@@ -208,7 +209,7 @@ class Dispatcher:
                 break
         return best
 
-    def _score(self, t, on, slot, request, needs_cold, kind, slot_end):
+    def _score(self, t, on, slot, request, needs_cold, kind, slot_end, wait_h):
         W, reasons = self.weights, []
 
         def add(points, text):
@@ -218,6 +219,8 @@ class Dispatcher:
             add(W["on_time"], f"arrives before the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
         else:
             add(0, f"late for the {request['promise_h']} promise ({request['deadline']:%a %d %H:%M})")
+        if request.get("priority") == "P1":
+            add(W["urgent_hour"] * wait_h, f"urgent customer waits {round(wait_h * 60)} min")
         in_van = [(ref, p) for ref, p in request.get("parts", []) if self.van[t["id"]].get(ref, 0) > 0]
         if in_van:
             add(W["part_in_van"] * sum(p for _, p in in_van), "has " + ", ".join(f"{ref} ({p:.0%})" for ref, p in in_van) + " in the van")

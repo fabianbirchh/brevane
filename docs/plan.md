@@ -158,6 +158,7 @@ Only technicians of that site who work that day and are free in one of the custo
 | Carries a likely part in the van | up to +40, by how likely the part is |
 | Did the first visit, for a return visit | +15 |
 | Senior, or experienced | +10, +5 |
+| Each hour an urgent customer waits (P1 only) | −4 |
 | Each visit already booked that day | −5 |
 | Each kilometre of detour | −3 |
 
@@ -300,6 +301,7 @@ Agreed first, so we can work at the same time.
 | `POST /api/requests/{id}/assign` | Office | Technician and slot |
 | `GET /api/technicians/{id}/day` | Technician | Visits of the day, with parts and where they are |
 | `POST /api/requests/{id}/parts` | Technician | Parts added to the load |
+| `POST /api/requests/{id}/reserve` | Office | Sets aside the part a scheduled visit waits for, or releases it |
 | `POST /api/requests/{id}/travel` | Technician | "On my way" with minutes, or "I have arrived" |
 | `POST /api/requests/{id}/report` | Technician | Text in; parts, minutes and outcome out, to confirm |
 | `POST /api/requests/{id}/close` | Technician | Confirmed report: invoice or return visit |
