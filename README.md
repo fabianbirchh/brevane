@@ -92,7 +92,7 @@ Claude reads text. Code calculates every number. A person confirms each step. If
 
 ### Our own model: which part will be missing
 
-We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes). The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
+We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes); Claude Haiku 5.5 does it when they use words it has not seen. The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
 
 The exam: 1,898 visits of June to November 2026 that stopped for lack of a part. The model had not seen them.
 
