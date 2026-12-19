@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from analysis import brevane as B  # noqa: E402
+from app import revenue, rules  # noqa: E402
 from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
-from app.live import Live
+from app.live import Live  # noqa: E402
 from app.parts import PartsModel  # noqa: E402
 from app.symptoms import SymptomClassifier, words  # noqa: E402
 
@@ -26,6 +27,7 @@ NOW = datetime(2026, 12, 1, 9, 30)  # when interventions_planifiees.csv was expo
 DAYS = [date(2026, 12, d) for d in range(1, 6)]
 USUAL_TRIP_MIN = 43  # median trip recorded in Paris over 12 months (docs/evidence.md)
 SITE = {"Gennevilliers": "PARIS", "Vénissieux": "LYON"}
+DEPOTS = tuple(SITE.values())
 SCHEDULE_STATUS = {"planifiee": "assigned", "en_cours": "on_site", "en_attente_piece": "assigned"}
 lock = threading.Lock()
 
@@ -38,6 +40,7 @@ for r in B.table("crm/clients_lyon_ebp.csv"):
 machines_of = defaultdict(list)
 for m in B.machines.values():
     machines_of[m["client_ref"]].append(m["equipement_id"])
+warehouse = {r["ref"]: {"PARIS": int(r["stock_gennevilliers"]), "LYON": int(r["stock_venissieux"])} for r in B.table("stock/stock_magasins.csv")}
 dispatcher = Dispatcher(schedule=True)
 
 # --- The two models, trained on every finished breakdown on a known machine
@@ -82,7 +85,7 @@ def _seed():
             priority=r["priorite"] or "P2", code=None, text="", requested=NOW, plan=B.coverage(r["client_ref"], r["equipement_id"], on),
             status=SCHEDULE_STATUS[r["statut"]], tech=r["technicien"], day=on, slot=r["creneau_prevu"], need=r["piece_attendue"] or None,
             waiting=r["statut"] == "en_attente_piece", note=r["notes_dispatch"], origin=r["intervention_origine"] or None,
-            source="interventions/interventions_planifiees.csv", days=[], slots=[], visits=[], eta=None, works=None, loaded=[])
+            source="interventions/interventions_planifiees.csv", days=[], slots=[], visits=[], eta=None, works=None, loaded=[], reserved=None)
 
 
 _seed()
@@ -90,28 +93,62 @@ live = Live(sys.modules[__name__])
 
 
 # --- Parts
-def where(ref, site, tech=None, request=None):
-    """Every place inside the company that holds this part, nearest first."""
-    taken = live.stock(request, seeded=False)
-
-    def available(t):
-        return dispatcher.van[t].get(ref, 0) - taken[t, ref]
-
-    places = []
-    if tech and available(tech) > 0:
-        places.append(dict(place="van", qty=available(tech)))
-    if dispatcher.stock[site].get(ref, 0) > taken[site, ref]:
-        places.append(dict(place="warehouse", qty=dispatcher.stock[site].get(ref, 0) - taken[site, ref]))
-    others = [t for t, van in dispatcher.van.items() if t != tech and available(t) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == site]
-    if others:
-        places.append(dict(place="colleague", qty=sum(available(t) for t in others), vans=len(others), who=[dispatcher.techs[t]["name"] for t in others[:3]]))
+def _locations(ref, site, tech, taken):
+    """Yield the display group and the physical source of its next unit, nearest first."""
     other = "LYON" if site == "PARIS" else "PARIS"
-    if dispatcher.stock[other].get(ref, 0) > taken[other, ref]:
-        places.append(dict(place="other_site", qty=dispatcher.stock[other].get(ref, 0) - taken[other, ref]))
-    far = [t for t in dispatcher.van if available(t) > 0 and t in dispatcher.techs and dispatcher.techs[t]["site"] == other]
-    if far:
-        places.append(dict(place="other_site_van", qty=sum(available(t) for t in far)))
-    return places
+    vans = {site: {}, other: {}}
+    for owner, stock in dispatcher.van.items():
+        remaining = stock.get(ref, 0) - taken[ref, owner]
+        if remaining > 0 and owner in dispatcher.techs:
+            vans[dispatcher.techs[owner]["site"]][owner] = remaining
+
+    own = vans[site].pop(tech, 0)
+    if own:
+        yield dict(place="van", qty=own), (ref, tech)
+
+    for depot in (site, other):
+        stock = warehouse.get(ref, {}).get(depot, 0) - taken[ref, depot]
+        if stock > 0:
+            place = "warehouse" if depot == site else "other_site"
+            yield dict(place=place, qty=stock), (ref, depot)
+
+        available = vans[depot]
+        if available:
+            group = dict(place="other_site_van", qty=sum(available.values()))
+            if depot == site:
+                names = [dispatcher.techs[t]["name"] for t in list(available)[:3]]
+                group.update(place="colleague", vans=len(available), who=names)
+            yield group, (ref, next(iter(available)))
+
+
+def _live_taken(request=None):
+    """Units the live dispatch already holds for assigned visits (app/live.py), keyed like _locations: (ref, owner)."""
+    return Counter({(ref, owner): n for (owner, ref), n in live.stock(request, seeded=False).items()})
+
+
+def where(ref, site, tech=None, request=None):
+    """Every place inside the company that holds this part, nearest first, net of the units the live dispatch holds."""
+    return [group for group, _ in _locations(ref, site, tech, _live_taken(request))]
+
+
+def _restock(source, units):
+    """Add or remove units of a part in one depot or van. A reserved unit leaves the stock, so nobody else is offered it."""
+    ref, owner = source
+    stock, key = (warehouse[ref], owner) if owner in DEPOTS else (dispatcher.van[owner], ref)
+    stock[key] = stock.get(key, 0) + units
+
+
+def held(req):
+    """Where the unit reserved for this visit is, seen by its technician. None without a reservation."""
+    if not req["reserved"]:
+        return None
+    owner = req["reserved"][1]
+    if owner in DEPOTS:
+        return dict(place="warehouse" if owner == req["site"] else "other_site", reserved=True)
+    if owner == req["tech"]:
+        return dict(place="van", reserved=True)
+    tech = dispatcher.techs[owner]
+    return dict(place="colleague" if tech["site"] == req["site"] else "other_site_van", who=[tech["name"]], reserved=True)
 
 
 def likely_parts(req):
@@ -194,7 +231,7 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"],
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
         parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"], req)) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
@@ -290,47 +327,50 @@ def brief(r):
                 machine=dict(type=m.get("type", ""), brand=m.get("marque", ""), where=m.get("localisation", "")))
 
 
+STEP_KEY = dict(zip((step for _, step, _ in rules.LADDER), ("notice", "first", "second", "formal", "lawyer")))  # the screens translate the key
+
+
 def _late_invoices():
-    """Unpaid visit invoices past their due date in both sites' books, largest first, each with the next step of the reminder ladder."""
-    rows = [("PARIS", r["numero"], r["client_ref"], r["nature"], r["montant_ttc"], r["date_echeance"], r["date_reglement"], r["nb_relances"]) for r in B.paris_invoices]
-    rows += [("LYON", next(iter(r.values())), r["Code client"], r["Nature"], r["Total TTC"], r["Echéance"], r["Réglée le"], r["Relances"]) for r in B.lyon_invoices]
+    """Overdue visit invoices in both sites' books, the most money at risk first, each with its next step (app/revenue.py, app/rules.py)."""
     out = []
-    for site, number, client, nature, amount, due, paid_on, chased in rows:
-        amount, due = B.number(amount), B.day(due)
-        if B.day(paid_on) is None and amount and amount > 0 and due and due < B.TODAY and nature.lower() == "intervention":
-            late, sent = (B.TODAY - due).days, int(B.number(chased) or 0)
-            # Nobody gets a formal notice before two reminders: most customers pay, only late.
-            step = "formal" if late >= 30 and sent >= 2 else "second" if late >= 15 and sent >= 1 else "first"
-            out.append(dict(number=number, site=site, customer=customers.get(client, {}).get("name", client), amount=amount, due=due.isoformat(), late=late,
-                            reminders=sent, step=step))
-    return sorted(out, key=lambda x: -x["amount"])
+    for x in revenue.collection_queue(NOW.date()):
+        step, after = x["payment"]["step"], x["payment"]["next"]
+        out.append(dict(number=x["number"], site=x["site"], customer=customers.get(x["client"], {}).get("name", x["client"]), amount=x["ttc"],
+                        late=x["payment"]["late_days"], reminders=x["reminders"], profile=x["profile"], chance=x["chance_unpaid"], at_risk=x["at_risk_ttc"],
+                        step=STEP_KEY[step["step"]] if step else "wait", person=bool(step) and step["who"] == "person",
+                        chain="why" in (step or after or {}), on=after["on"].isoformat() if after and not step else None))
+    return out
 
 
 LATE = _late_invoices()
-LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), steps=dict(Counter(x["step"] for x in LATE)), top=LATE[:12],
-                    never=sum(not x["reminders"] for x in LATE), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
+LATE_SUMMARY = dict(count=len(LATE), total=round(sum(x["amount"] for x in LATE), 2), at_risk=round(sum(x["at_risk"] for x in LATE)),
+                    steps=dict(Counter(x["step"] for x in LATE)), person=dict(Counter(x["step"] for x in LATE if x["person"])), top=LATE[:12],
+                    never=sum(not x["reminders"] for x in LATE), on=NOW.date().isoformat(), source="finance/factures_idf_sage.csv, finance/factures_lyon_ebp.csv")
 
 
-def awaited():
-    """Visits waiting for a part, and where one unit can be taken. Each unit is handed out once, most urgent first."""
-    taken, out = Counter(), []
+def _allocate():
+    """(visit, where its part is, the physical unit) for each visit waiting for a part. Each unit is handed out once, most urgent first."""
+    taken, out = _live_taken(), []
     stuck = sorted((r for r in requests.values() if r["waiting"] and r["need"]),
                    key=lambda r: (r["priority"], r["day"] or date.max))
     for r in stuck:
-        v = view(r)
-        v["found"] = None
-        if r.get("hold"):
-            v["found"] = dict(place="van" if r["hold"]["owner"] == r["tech"] else "warehouse", qty=1)
-            out.append(v)
+        if r.get("hold"):  # the live dispatch holds its unit (app/live.py): already counted in taken
+            hold = r["hold"]
+            out.append((r, dict(place="van" if hold["owner"] == r["tech"] else "warehouse", qty=1, reserved=True), None))
             continue
-        for w in where(r["need"], r["site"], r["tech"]):
-            key = (w["place"], r["need"], r["site"], r["tech"] if w["place"] == "van" else "")
-            if taken[key] < w["qty"]:
-                taken[key] += 1
-                v["found"] = w
-                break
-        out.append(v)
+        if r["reserved"]:  # its unit has already left the stock
+            out.append((r, held(r), r["reserved"]))
+            continue
+        group, source = next(_locations(r["need"], r["site"], r["tech"], taken), (None, None))
+        if source:
+            taken[source] += 1
+        out.append((r, group, source))
     return out
+
+
+def awaited():
+    """Visits waiting for a part, and where one unit can be taken."""
+    return [dict(view(r), found=group) for r, group, _ in _allocate()]
 
 
 # --- What each person does
@@ -353,7 +393,7 @@ def create(client, machine, code, text, priority, days, slots, by="customer"):
     req = dict(id=f"REQ-{_counter[0]:04d}", site=customers[client]["site"], client=client, machine=machine, kind="depannage", priority=priority,
                code=code, text=text, requested=NOW, plan=B.coverage(client, machine, NOW.date()), status="received", tech=None, day=None, slot=None,
                need=None, waiting=False, note="", origin=None, source="app", days=dates, slots=list(slots),
-               visits=[], eta=None, works=None, loaded=[])
+               visits=[], eta=None, works=None, loaded=[], reserved=None)
     requests[req["id"]] = req
     _note(by, "created", req, code=code, priority=priority)
     live.try_auto(req)
@@ -374,6 +414,26 @@ def load(req, ref):
         if ref == req["need"]:
             req["waiting"] = False
         _note("technician", "loaded", req, part=ref)
+
+
+def reserve(req, on=True):
+    """The office sets aside, for one scheduled visit, the unit the awaited parts list shows. It can be undone until the technician loads it."""
+    if req["status"] != "assigned" or not req["waiting"]:
+        raise ValueError("only a scheduled visit waiting for a part can have one reserved")
+    if on and req.get("hold"):
+        raise ValueError("the live dispatch already holds a unit for this visit")
+    if bool(on) == bool(req["reserved"]):
+        return  # retry of the same click
+    if on:
+        source = next(source for r, _, source in _allocate() if r is req)
+        if not source:
+            raise ValueError("no unit of this part is left in the company")
+        _restock(source, -1)
+        req["reserved"] = source
+    else:
+        _restock(req["reserved"], 1)
+        req["reserved"] = None
+    _note("office", "reserved" if on else "released", req, part=req["need"], tech=dispatcher.techs[req["tech"]]["name"])
 
 
 def travel(req, action, minutes=USUAL_TRIP_MIN, tech=None):
@@ -452,6 +512,9 @@ def close(req, outcome, used, minutes, text=""):
     live.finish(req, [(p["ref"], p["qty"]) for p in parts], fixed)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
+    if req["reserved"] and not fixed:
+        _restock(req["reserved"], 1)  # not used: back where it was
+    req["reserved"] = None
     if fixed:
         req.update(status="done", waiting=False)
     else:  # comes back to the office as a return visit; if a part is missing we already know which

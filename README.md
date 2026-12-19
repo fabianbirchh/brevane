@@ -61,7 +61,7 @@ Rounded box: people decide. Diamonds: a check that can send the work back.
 
 | Model | Where | Used for |
 |---|---|---|
-| Claude Opus 5.5 | Claude Code | Loading the data and the figures, the dispatcher, the report reader, the invoice export |
+| Claude Opus 5.5 | Claude Code | Loading the data and the figures, the dispatcher, the report reader, the invoice export, the learning loop |
 | Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
 | Claude Haiku 5.5 | Inside the app | Reading the technician's report. It is a short text with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
 
@@ -79,10 +79,25 @@ flowchart TD
   H --> K["Code: is each part<br>in the catalogue?"]
   K --> T2(["Technician<br>corrects and confirms"])
   T2 --> I["Code: invoice from<br>contract and price list"]
+  T2 --> L["Code: the parts model learns<br>from the confirmed visit"]
+  L -. "better odds for<br>the next breakdown" .-> S
   I --> Y(["Customer<br>says if it works"])
 ```
 
 Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons.
+
+### The learning loop
+
+Each visit the technician confirms goes into the parts model at once, and the next similar breakdown gets updated odds. The office can open **What the visits have taught the app** ([live](https://sitot.onrender.com/#learn)) to see Brévane's 24 months replayed: each month the model first answers breakdowns it has not seen, and only then learns from them.
+
+| The model stops learning after | Missing part in its top 3, June to November 2026 |
+|---|---|
+| 1 month | 46.7% |
+| 3 months | 63.5% |
+| 12 months | 68.6% |
+| **Never: our loop** | **71.5%** |
+
+Tested on the 1,898 visits that stopped because a part was missing, using only the customer's words, the machine type and its brand. Most of the gain comes in the first six months; after that it is slow and uneven. This is counting in code (`app/learning.py`), not training Claude. Visits closed in the live app are kept in memory and reset when the server restarts.
 
 ## Reproduce the figures
 
@@ -91,6 +106,7 @@ Python 3.9 or later, no packages to install:
 ```bash
 python3 analysis/figures.py    # the case
 python3 analysis/evidence.py   # tests behind the plan, takes about a minute
+python3 app/learning.py         # the learning loop, month by month
 python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
 ```
 

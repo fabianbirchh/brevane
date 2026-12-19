@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlparse
 
 import core
 import export
+import learning
 import report
 from app.scenarios import snapshot
 from app.live_state import State
@@ -31,6 +32,8 @@ def get(path, query):
         return core.customer_view(m[1])
     if path == "/api/office":
         return dict(core.office(), export={site: len(export.ready(core.requests, site)) for site in ("PARIS", "LYON")})
+    if path == "/api/learning":
+        return learning.view(core.requests)
     if path == "/api/technicians":
         return core.technicians()
     if m := re.fullmatch(r"/api/technicians/([^/]+)/day", path):
@@ -81,6 +84,8 @@ def _change(path, body):
         core.live.delay(req, body["minutes"])
     elif action == "parts":
         core.load(req, body["ref"])
+    elif action == "reserve":
+        core.reserve(req, body["on"])
     elif action == "travel":
         core.travel(req, body["action"], body.get("minutes", core.USUAL_TRIP_MIN), body.get("tech"))
     elif action == "close":
@@ -171,6 +176,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    learning.start()
     state = State(core, os.environ.get("SITOT_STATE", core.ROOT / ".sitot" / "live.json"))
     state.restore()
     port = int(os.environ.get("PORT", 8000))

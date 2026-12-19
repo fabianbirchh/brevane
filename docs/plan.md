@@ -109,6 +109,8 @@ Confirming on the spot also prevents disputes. Each "I am under contract" compla
 | 30 days late | Draft of a formal notice (*mise en demeure*) | A person reviews and sends it |
 | After that | Lawyer or collection agency | A person |
 
+No step is skipped or repeated: the books say how many reminders each invoice had, and an invoice that was never chased starts with the first one, however late it is. How the customer pays moves the dates: a formal notice at 60 days for those who pay late but pay, and at 15 days for those with an invoice open for more than 90 days. The office calls first where most money is at risk: the amount times the share of similar invoices that stayed unpaid. The tests are in `analysis/revenue_check.py`.
+
 **Firm, not threatening.** 61% of visit invoices are paid late, by 29 days on average, but only 3% are still unpaid after six months. Most customers are slow, not refusing to pay. Chains have said they will leave if pushed, so a person handles them.
 
 French law gives a business €40 per late invoice plus interest, if its invoices and terms say so. We show it only as something to check with Brévane's lawyer, and never add it on our own.
@@ -138,7 +140,7 @@ Only on text, and a person always confirms the result.
 | The technician finishes | **Needed.** Turns the sentence into parts, minutes and outcome | The technician picks them with buttons |
 | The customer writes instead of picking | Optional, only when our own classifier is unsure | Our classifier decides and the office can change it |
 
-**Written or spoken, one text box.** The technician types, or taps the microphone on the phone's keyboard, which turns speech into text at no cost. The model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
+**Written or spoken, one text box.** The technician taps "Dictate" and speaks, or types. The browser turns speech into French text at no cost, and the report is filled in when they stop talking. Chrome and Safari can do it; elsewhere the button is hidden and the text box does the same job. The browser may send the audio to its maker's speech service (Google, Apple). Our model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
 
 Parts, who goes, the invoice and payment steps use no AI model: they are counts and rules in code.
 
@@ -191,7 +193,9 @@ A better kit works, but filling 62 vans costs about €250,000 and Brévane cann
 A doubtful invoice stays in the office. The customer can confirm that the machine works, but is not asked to pay until a person has corrected or approved it.
 
 ### How it learns
-Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. The screen shows the change.
+Every confirmed visit adds one case to the counts, so the next similar breakdown shows updated odds. A visit whose cause or part is unclear teaches nothing. The technician's screen shows the change.
+
+The office can open a replay of the 24 months (`app/learning.py`, screen `#learn`). Each month the model first answers breakdowns it has not seen, then learns from them. Next to it run models that stopped learning after 1, 3 and 12 months. The server works it out when it starts.
 
 ## 4. Does it work? What we measured
 
@@ -205,7 +209,7 @@ Every confirmed visit adds one case to the counts, so the next similar breakdown
 | Does our invoice match theirs? | 98% Paris, 90% Lyon |
 
 ### What we must not claim
-- **That retraining makes it much better.** Retraining every month gives 71.7% against 71.4%. Its value is following new machines and faults.
+- **That each retraining is a big jump.** With 18 months already learned, retraining every month gives 71.7% against 71.4%. The loop shows its worth against a model trained once and left alone: 71.5% against 63.5% if it stopped after 3 months, and 68.6% after 12. Always say which one we compare with.
 - **That it diagnoses.** Two breakdowns in three need no part. We show odds and the technician decides.
 - **Minutes saved on the road.** Travel time in this data does not change with distance. We can quote estimated kilometres, as an estimate.
 - **That we fix the debt.** We chase visit invoices: 89% of the overdue invoices but 29% of the money.
@@ -277,7 +281,8 @@ flowchart LR
 
 | File | What it does | State |
 |---|---|---|
-| `app/parts.py` | Suggests parts and learns | Done and measured; Pau owns it from now on |
+| `app/parts.py` | Suggests parts and learns | Done and measured (Fabian) |
+| `app/learning.py` | Replays 24 months of exams and lessons, for the learning screen | Done (Fabian) |
 | `app/symptoms.py` | Customer text to fault code | Done and measured |
 | `app/dispatch.py` | Sorts requests by urgency and proposes who goes | Done (Pau) and tested on the December schedule |
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
@@ -299,8 +304,10 @@ Agreed first, so we can work at the same time.
 | `GET /api/requests` | Office | All requests with status |
 | `GET /api/requests/{id}` | All | One request with likely parts and recommended technicians |
 | `POST /api/requests/{id}/assign` | Office | Technician and slot |
+| `GET /api/learning` | Office | The 24 months replayed, and what visits closed today have taught |
 | `GET /api/technicians/{id}/day` | Technician | Visits of the day, with parts and where they are |
 | `POST /api/requests/{id}/parts` | Technician | Parts added to the load |
+| `POST /api/requests/{id}/reserve` | Office | Sets aside the part a scheduled visit waits for, or releases it |
 | `POST /api/requests/{id}/travel` | Technician | "On my way" with minutes, or "I have arrived" |
 | `POST /api/requests/{id}/report` | Technician | Text in; parts, minutes and outcome out, to confirm |
 | `POST /api/requests/{id}/close` | Technician | Confirmed report: invoice or return visit |
@@ -330,8 +337,8 @@ Each step must work online before the next one starts.
 
 | | Fabian | Pau |
 |---|---|---|
-| **Owns** | The three screens, the server that connects them, the AI model, deployment | The parts model, the dispatcher, and the rules behind them |
-| **Files** | `app/server.py`, `app/static/`, `app/report.py` | `app/parts.py`, `app/symptoms.py`, `app/dispatch.py`, `app/rules.py`, `app/geo/` |
+| **Owns** | The three screens, the server that connects them, the AI model, the parts model and its learning loop, deployment | The dispatcher, and the rules behind them |
+| **Files** | `app/server.py`, `app/static/`, `app/report.py`, `app/parts.py`, `app/learning.py` | `app/symptoms.py`, `app/dispatch.py`, `app/rules.py`, `app/geo/` |
 | **Next** | Skeleton online with one request crossing the three screens | Where each part is (vans, warehouses, other site), then the invoice and payment steps, then the map |
 
 Pau's files are plain Python functions that the server calls. If a function changes its name or what it returns, say so before pushing.

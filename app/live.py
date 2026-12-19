@@ -76,11 +76,16 @@ class Live:
         for r in self.c.requests.values():
             if r is not request and r.get("hold"):
                 taken[r["hold"]["owner"], r["hold"]["ref"]] += 1
+            # A unit the office reserved from a warehouse (core.reserve) left core.warehouse, not dispatcher.stock:
+            # count it here. One reserved from a van already left dispatcher.van.
+            owner = (r.get("reserved") or (None, None))[1]
+            if r is not request and owner in self.c.DEPOTS:
+                taken[owner, r["reserved"][0]] += 1
         taken.subtract(self.deliveries)
         if not seeded:
             return taken
         for r in self.c.requests.values():
-            if (r is request or r.get("hold") or not r["need"] or not r["tech"]
+            if (r is request or r.get("hold") or r.get("reserved") or not r["need"] or not r["tech"]
                     or r["status"] not in ("assigned", *ACTIVE)):
                 continue
             ref, tech = r["need"], r["tech"]

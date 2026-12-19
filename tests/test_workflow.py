@@ -1,12 +1,36 @@
 """Run with python3 -m unittest discover -s tests. No network or AI calls."""
 import sys
 import unittest
+from collections import defaultdict
 from copy import deepcopy
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import core
+
+
+class CollectionTests(unittest.TestCase):
+    def step(self, late, reminders, **more):
+        due = date(2026, 12, 1) - timedelta(days=late)
+        return core.rules.payment_step(due, date(2026, 12, 1), reminders=reminders, **more)
+
+    def test_no_step_is_skipped_or_repeated(self):
+        self.assertTrue(self.step(400, 0)["step"]["step"].startswith("Reminder with"))
+        self.assertTrue(self.step(400, 1, profile="at risk")["step"]["step"].startswith("Second reminder"))
+        self.assertIsNone(self.step(20, 2)["step"])  # the formal notice waits for day 30
+        self.assertEqual(self.step(20, 2)["next"]["on"], date(2026, 12, 11))
+        self.assertIsNone(self.step(45, 2, profile="slow but pays")["step"])  # and for day 60 if they always end up paying
+        self.assertEqual(self.step(45, 2)["step"]["who"], "person")
+        self.assertTrue(self.step(400, 4)["step"]["step"].startswith("Lawyer"))
+
+    def test_summary_matches_the_list(self):
+        late, total = core.LATE, core.LATE_SUMMARY
+        self.assertEqual(sum(total["steps"].values()), len(late))
+        self.assertEqual([x["at_risk"] for x in late], sorted((x["at_risk"] for x in late), reverse=True))
+        self.assertFalse([x for x in late if x["step"] in ("formal", "lawyer") and (x["reminders"] < 2 or not x["person"])])
+        self.assertFalse([x for x in late if x["step"] == "wait" and not x["on"]])
 
 
 class WorkflowTests(unittest.TestCase):
@@ -189,3 +213,66 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             core.correct(req, 0, 60, [(ref, -1)])
         self.assertEqual(req["visits"], before)
+
+    def test_one_warehouse_unit_cannot_cover_both_sites(self):
+        paris, lyon = self.request(), self.request("LYON")
+        ref = next(iter(core.B.catalogue))
+        paris.update(waiting=True, need=ref, priority="P2")
+        lyon.update(waiting=True, need=ref, priority="P1")
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), \
+                patch.object(core.dispatcher, "van", {}):
+            first, second = core.awaited()
+            self.assertEqual(first["found"]["place"], "other_site")
+            self.assertIsNone(second["found"])
+            self.assertEqual(core.warehouse[ref]["PARIS"], 1)
+
+    def test_van_stock_is_shared_across_all_views(self):
+        first, second, third = self.request(), self.request(), self.request("LYON")
+        ref = next(iter(core.B.catalogue))
+        tech = self.choice(second)[0]
+        first.update(waiting=True, need=ref, priority="P1")
+        second.update(waiting=True, need=ref, priority="P2", tech=tech)
+        third.update(waiting=True, need=ref, priority="P3")
+        with patch.object(core, "warehouse", {}), \
+                patch.object(core.dispatcher, "van", {tech: {ref: 1}}):
+            rows = core.awaited()
+            self.assertEqual(rows[0]["found"]["place"], "colleague")
+            self.assertIsNone(rows[1]["found"])
+            self.assertIsNone(rows[2]["found"])
+            self.assertEqual(core.dispatcher.van[tech][ref], 1)
+
+    def test_reserved_unit_leaves_the_stock_until_released(self):
+        first, second = self.request(), self.request()
+        ref = next(iter(core.B.catalogue))
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+            for req in (first, second):
+                req.update(waiting=True, need=ref)
+            with self.assertRaises(ValueError):
+                core.reserve(first)  # nobody is going yet
+            for req in (first, second):
+                core.assign(req, *self.choice(req))
+            core.reserve(second)
+            core.reserve(second)  # a double click takes one unit
+            self.assertEqual(core.warehouse[ref]["PARIS"], 0)
+            found = {r["id"]: r["found"] for r in core.awaited()}
+            self.assertIsNone(found[first["id"]])
+            self.assertTrue(found[second["id"]]["reserved"])
+            with self.assertRaises(ValueError):
+                core.reserve(first)
+            core.reserve(second, False)
+            self.assertEqual(core.warehouse[ref]["PARIS"], 1)
+
+    def test_reserved_part_returns_to_stock_only_if_not_used(self):
+        ref, other = list(core.B.catalogue)[:2]
+        for outcome, used, left in (("resolu", ref, 0), ("piece_a_commander", other, 1)):
+            req = self.request()
+            with self.subTest(outcome=outcome), patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
+                req.update(waiting=True, need=ref)
+                core.assign(req, *self.choice(req))
+                core.reserve(req)
+                core.load(req, ref)
+                core.travel(req, "leave")
+                core.travel(req, "arrive")
+                core.close(req, outcome, [(used, 1)], 60)
+                self.assertIsNone(req["reserved"])
+                self.assertEqual(core.warehouse[ref]["PARIS"], left)
