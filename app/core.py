@@ -435,6 +435,8 @@ def assign(req, tech, day, slot):
 
 
 def load(req, ref):
+    if req["status"] != "assigned":
+        raise ValueError("parts can only be loaded for an assigned visit")
     if ref in B.catalogue and ref not in req["loaded"]:
         req["loaded"].append(ref)
         if ref == req["need"]:
@@ -513,6 +515,18 @@ def _checked_parts(used):
     return parts
 
 
+def _finalize_visit(req, visit):
+    """Apply stock and learning once the part list is final."""
+    refs = [part["ref"] for part in visit["used"]]
+    reserved = visit.pop("reserved", None)
+    if reserved and reserved[0] not in refs:
+        _restock(reserved, 1)
+    if visit["outcome"] == "non_resolu" or visit["missing"]:
+        return
+    if all(ref in B.catalogue for ref in refs):
+        visit["learned"] = _learn(req, visit["kind"], refs[0] if refs else None)
+
+
 def close(req, outcome, used, minutes, text=""):
     """The technician's confirmed report: learn from it, bill the visit, and close or reopen the request."""
     if req["status"] != "on_site":
@@ -527,14 +541,17 @@ def close(req, outcome, used, minutes, text=""):
     visit = dict(tech=req["tech"], day=req["day"].isoformat(), slot=req["slot"], kind=req["kind"], outcome=outcome, minutes=int(minutes),
                  used=parts, text=text.strip(), named=req.pop("named", []), learned=None)
     bill = visit["invoice"] = _bill_visit(req, visit)
-    if outcome != "non_resolu" and not visit["missing"]:  # an unknown cause or an unclear part would teach "no part needed"
-        visit["learned"] = _learn(req, req["kind"], first)
+    if req["reserved"]:
+        if fixed:
+            visit["reserved"] = req["reserved"]
+        else:
+            _restock(req["reserved"], 1)
+        req["reserved"] = None
+    if bill["status"] == "ready":
+        _finalize_visit(req, visit)
     req["visits"].append(visit)
     dispatcher.unbook(req["tech"], req["day"], req["slot"], req["id"])
     _note("technician", "closed", req, outcome=outcome, total=bill["total"])
-    if req["reserved"] and not fixed:
-        _restock(req["reserved"], 1)  # not used: back where it was
-    req["reserved"] = None
     if fixed:
         req.update(status="done", waiting=False)
     else:  # comes back to the office as a return visit; if a part is missing we already know which
@@ -571,11 +588,12 @@ def correct(req, index, minutes, used):
 
 
 def approve(req):
+    if not in_review(req):
+        return  # retry after the office already approved the invoice
     for v in req["visits"]:
         if v["invoice"]["status"] == "to_review":
             v["invoice"]["status"] = "ready"
-            if v["learned"] is None and v["outcome"] == "resolu":
-                v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None)
+            _finalize_visit(req, v)
     if req["status"] == "to_review":
         req["status"] = "invoiced"
     _note("office", "approved", req, total=round(sum(v["invoice"]["total"] for v in req["visits"]), 2))

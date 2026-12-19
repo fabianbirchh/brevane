@@ -264,7 +264,7 @@ class WorkflowTests(unittest.TestCase):
 
     def test_reserved_part_returns_to_stock_only_if_not_used(self):
         ref, other = list(core.B.catalogue)[:2]
-        for outcome, used, left in (("resolu", ref, 0), ("piece_a_commander", other, 1)):
+        for outcome, used, left in (("resolu", ref, 0), ("resolu", other, 1), ("piece_a_commander", other, 1)):
             req = self.request()
             with self.subTest(outcome=outcome), patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), patch.object(core.dispatcher, "van", defaultdict(dict)):
                 req.update(waiting=True, need=ref)
@@ -276,3 +276,49 @@ class WorkflowTests(unittest.TestCase):
                 core.close(req, outcome, [(used, 1)], 60)
                 self.assertIsNone(req["reserved"])
                 self.assertEqual(core.warehouse[ref]["PARIS"], left)
+
+    def test_fixed_visit_releases_unused_reservation_after_review(self):
+        ref, other = list(core.B.catalogue)[:2]
+        with patch.object(core, "warehouse", {ref: {"PARIS": 1, "LYON": 0}}), \
+                patch.object(core.dispatcher, "van", defaultdict(dict)):
+            req = self.request()
+            req.update(waiting=True, need=ref)
+            core.assign(req, *self.choice(req))
+            core.reserve(req)
+            core.travel(req, "arrive")
+            core.close(req, "resolu", [(ref, 1)], 540)
+            core.correct(req, 0, 60, [(other, 1)])
+            core.approve(req)
+            core.approve(req)
+            self.assertEqual(core.warehouse[ref]["PARIS"], 1)
+
+    def test_only_approved_part_is_learned_once(self):
+        req = self.request()
+        self.visit(req)
+        original, corrected = list(core.B.catalogue)[:2]
+        with patch.object(core.parts_model, "learn", wraps=core.parts_model.learn) as learn:
+            core.close(req, "resolu", [(original, 1)], 540)
+            learn.assert_not_called()
+            core.correct(req, 0, 60, [(corrected, 1)])
+            core.approve(req)
+            core.approve(req)
+            learn.assert_called_once()
+            self.assertEqual(learn.call_args.args[-1], corrected)
+            self.assertEqual(sum(event["action"] == "approved" for event in core.log), 1)
+
+    def test_unknown_reference_never_becomes_a_suggestion(self):
+        req = self.request()
+        self.visit(req)
+        with patch.object(core.parts_model, "learn", wraps=core.parts_model.learn) as learn:
+            core.close(req, "resolu", [("UNKNOWN", 1)], 60)
+            core.approve(req)
+            learn.assert_not_called()
+
+    def test_late_load_cannot_hide_a_new_return_visit(self):
+        req = self.request()
+        self.visit(req)
+        ref = next(iter(core.B.catalogue))
+        core.close(req, "piece_a_commander", [(ref, 1)], 60)
+        with self.assertRaises(ValueError):
+            core.load(req, ref)
+        self.assertTrue(req["waiting"])
