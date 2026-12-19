@@ -202,7 +202,7 @@ python3 analysis/compare_models.py   # against a neural network and an LLM, need
 | [`analysis/`](analysis) | Loads both sites' data and produces every figure we quote |
 | [`tests/`](tests) | The path from request to payment, tested |
 | [`data/`](data) | The organisers' exports, untouched |
-| [`docs/`](docs) | [The plan](docs/plan.md) · [The case](docs/understanding-brevane.md) · [Evidence](docs/evidence.md) · [Figures](docs/figures.md) · [Model card](docs/model.md) |
+| [`docs/`](docs) | [The plan](docs/plan.md) · [Price and contract](docs/proposal/sitot-proposal.pdf) · [The case](docs/understanding-brevane.md) · [Evidence](docs/evidence.md) · [Figures](docs/figures.md) · [Model card](docs/model.md) |
 
 ## What it does not do yet
 
