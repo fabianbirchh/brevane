@@ -73,7 +73,12 @@ main { padding: 28px 20px 80px; }
 .segment button[aria-pressed="true"] { background: var(--ink); color: #fff; }
 .vhead { align-items: center; flex-wrap: wrap; } .vhead input[type=search] { width: 300px; padding: 9px 14px; }
 .card.vlist { padding: 4px 18px; } .vrow + .vrow { border-top: 1px solid var(--line); }
-.vrow { display: grid; grid-template-columns: 112px minmax(0, 1fr) 160px 160px; gap: 4px 16px; align-items: center; padding: 12px 0; font-size: 14px; } .vstate { text-align: right; }
+.vrow { display: grid; grid-template-columns: 112px minmax(0, 1fr) 150px 190px; gap: 4px 16px; align-items: center; padding: 12px 0; font-size: 14px; } .vstate { text-align: right; }
+.vitem + .vitem { border-top: 1px solid var(--line); }
+button.vrow { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; } button.vrow:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+button.vrow .vstate { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+button.vrow .vstate::after { content: "+"; width: 10px; flex: none; color: var(--faint); } button.vrow[aria-expanded="true"] .vstate::after { content: "−"; }
+.vlive { display: grid; gap: 10px; padding: 4px 0 18px; font-size: 14px; }
 .mrow { grid-template-columns: 118px minmax(0, 1fr) 210px 132px; align-items: start; } .mrow details summary { font-size: 13px; } .segment { width: fit-content; max-width: 100%; }
 .prow { grid-template-columns: 112px minmax(0, 1fr) minmax(0, 230px) 110px; }
 /* Settings and log sit at the foot of the page, also when there is little above them */

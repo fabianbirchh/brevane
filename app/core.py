@@ -345,13 +345,14 @@ def office():
     queue = sorted(waiting, key=lambda r: (r["priority"], r["deadline_"], r["requested"]))
     active = [r for r in requests.values() if r["source"] == "app" and r["status"] not in ("received", "waiting_part", "cancelled")]
     today = [r for r in requests.values() if r["day"] == NOW.date() and r["status"] in ("assigned", "on_the_way", "on_site")]
+    closed = [r for r in requests.values() if r["source"] != "app" and r["status"] in ("done", "to_review", "invoiced", "paid")]  # planned visits finished in the app
     owed = [r for r in requests.values() if r["status"] == "invoiced"]
     counts = dict(today=len(today), out=sum(r["status"] != "assigned" for r in today), owed=len(owed),
                   owed_total=round(sum(v["invoice"]["total"] for r in owed for v in r["visits"]), 2))
     counts["review"] = sum(in_review(r) for r in requests.values())
     order = dict(on_the_way=0, on_site=1, assigned=2)
     today.sort(key=lambda r: (order[r["status"]], SLOTS.index(r["slot"]) if r["slot"] in SLOTS else 9))
-    return dict(dispatch=live.office(), queue=[view(r, full=True) for r in queue], live=[view(r) for r in active], counts=counts, today=[brief(r) for r in today],
+    return dict(dispatch=live.office(), queue=[view(r, full=True) for r in queue], live=[view(r) for r in active], counts=counts, today=[brief(r) for r in today + closed],
                 billed=[view(r) for r in requests.values() if r["visits"]], late=LATE_SUMMARY, earn=EARN, follow=follow(),
                 stuck=awaited(), scheduled=sum(r["source"] != "app" for r in requests.values()), log=log[-30:][::-1])
 
