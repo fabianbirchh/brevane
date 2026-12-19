@@ -59,10 +59,11 @@ const liveDispatch = (() => {
   function conflicts(state) {
     if (!state || !state.conflicts.length) return '';
     const conflict = r => `<div class="card stack">
-      <strong>${r.absent ? 'Absence' : T('Retard','Delay')} · ${h(r.tech)} → ${h(r.name)} · ${dayName(r.day)}, ${slot(r.slot)}</strong>
-      ${r.options.length ? r.options.slice(0,2).map(p=>`<div>${tags(p)}
-      <button class="btn small" data-act="assign" data-replace="true" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}" data-owner="${h(p.hold?.owner)}">${T('Confier à','Reassign to')} ${h(p.name)}</button></div>`).join('') :
-      T('Aucune relève sûre. Vérifier la pièce et le créneau.', 'No safe replacement. Check stock and the time slot.')}
+      <div><h3>${r.absent ? T(`${h(r.tech)} est absent`, `${h(r.tech)} is absent`) : T(`${h(r.tech)} a du retard`, `${h(r.tech)} is running late`)}</h3>
+      <p class="soft">${T('Visite touchée : ', 'Visit affected: ')}<strong>${h(r.name)}</strong>, ${dayName(r.day)}, ${slot(r.slot)}</p></div>
+      ${r.options.length ? `<div>${r.options.slice(0,2).map((p,i)=>`<div class="send"><div class="grow"><strong>${h(p.name)}</strong> <span class="soft">${T('est libre à cette heure','is free at that time')}</span><br><span class="faint">${facts(p)}</span>${warnings(p)}</div>
+      <button class="btn small ${i?'ghost':''}" data-act="assign" data-replace="true" data-id="${r.id}" data-tech="${p.tech}" data-day="${p.day}" data-slot="${p.slot}" data-owner="${h(p.hold?.owner)}">${T('Envoyer','Send')} ${h(p.name.split(' ')[0])}</button></div>`).join('')}</div>` :
+      `<p class="hint">${T('Personne d’autre ne peut y aller avec la pièce à cette heure. Appelez le client.', 'Nobody else can go with the part at that time. Call the customer.')}</p>`}
       </div>`;
     return `<section class="stack">${state.conflicts.map(conflict).join('')}</section>`;
   }
@@ -80,8 +81,10 @@ const liveDispatch = (() => {
       ${absence(state)}`;
   }
   function delay(r) {
-    return `<div class="chips"><span>${T('Dépassement du créneau','Slot overrun')}</span>
-      ${[0,15,30,45,60].map(m=>`<button class="chip" aria-pressed="${r.delay===m}" data-act="delay" data-id="${r.id}" data-minutes="${m}">${m?'+'+m+' min':T('Aucun','None')}</button>`).join('')}</div>`;
+    const open = S.late === r.id;
+    return `<div class="stack center"><button class="link" data-act="late" data-id="${r.id}" aria-expanded="${open}">${r.delay ? T(`Retard signalé : +${r.delay} min`, `Delay reported: +${r.delay} min`) : T('Je serai en retard', 'I am running late')}</button>
+      ${open ? `<div><p class="hint">${T('Combien de minutes en plus ? Le bureau est prévenu si la visite suivante est touchée.', 'How many more minutes? The office is told if your next visit is affected.')}</p><div class="chips" style="justify-content:center;margin-top:10px">
+      ${[15,30,45,60,0].map(m=>`<button class="chip" aria-pressed="${(r.delay||0)===m}" data-act="delay" data-id="${r.id}" data-minutes="${m}">${m?'+'+m+' min':T('À l’heure','On time')}</button>`).join('')}</div></div>` : ''}</div>`;
   }
   function stock(r) {
     if (!r.hold) return '';

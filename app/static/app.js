@@ -4,7 +4,7 @@ const S = {
   role: (location.hash || '#customer').slice(1), meta: null,
   examples: [], found: [], customer: null, mine: null, form: newForm(),
   office: null, pick: null, techs: [], tech: null, day: [], open: null, leaving: null, closing: null, result: null,
-  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, vopen: null, ptab: null, mtab: null, steps: false, call: null,
+  known: {}, quiet: true, offline: false, tab: 'plan', vq: '', vsite: null, vtab: null, vopen: null, more: null, late: null, ptab: null, mtab: null, steps: false, call: null,
 };
 function newForm() { return { step: 1, machine: null, code: null, text: '', guess: undefined, priority: null, days: [], slots: [] }; }
 
@@ -131,15 +131,16 @@ function place(w) {
 const spot = (r, p) => (r.reserved && p.ref === r.need ? r.reserved : p.where[0]);  // the reserved unit, or else the nearest one
 // The technician can only take what is at their own site: the depot or a colleague's van.
 const canTake = (w) => !!w && ['warehouse', 'colleague'].includes(w.place);
+function partRow(r, p, take) {
+  const loaded = r.loaded.includes(p.ref);
+  const button = loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : !take || !canTake(spot(r, p)) ? ''
+    : `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>`;
+  return `<div class="part ${r.need ? 'known' : ''}">${r.need ? '' : `<div><span class="pct">${pct(p.p)}</span><div class="meter"><i style="width:${Math.round(100 * p.p)}%"></i></div></div>`}
+      <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(spot(r, p))} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
+}
 function parts(r, take, brief) {
   if (!r.parts.length) return `<p class="soft">${T('Machine non identifiée : pas de suggestion de pièce.', 'Machine not identified: no part suggested.')}</p>`;
-  const rows = r.parts.map((p) => {
-    const loaded = r.loaded.includes(p.ref);
-    const button = !take ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : !canTake(spot(r, p)) ? ''
-      : `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>`;
-    return `<div class="part ${r.need ? 'known' : ''}">${r.need ? '' : `<div><span class="pct">${pct(p.p)}</span><div class="meter"><i style="width:${Math.round(100 * p.p)}%"></i></div></div>`}
-      <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(spot(r, p))} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
-  }).join('');
+  const rows = r.parts.map((p) => partRow(r, p, take)).join('');
   const none = r.no_part == null ? '' : `<p class="hint">${T(`Sur les pannes semblables déjà réparées, ${pct(r.no_part)} n'ont demandé aucune pièce.`, `Of similar breakdowns already repaired, ${pct(r.no_part)} needed no part at all.`)}</p>`;
   return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${brief ? none : trustLine(r.reliability) + none}<div class="parts">${rows}</div></div>`;
 }
@@ -556,20 +557,25 @@ function viewTech() {
   const days = [...new Set(S.day.map((r) => r.day))];
   return `<div class="phone stack-l">
     <div class="stack"><div><h1>${T('Bonjour', 'Hello')} ${h(me.name.split(' ')[0])}</h1>
-      <p class="lede">${now.length ? T(`${plural(now.length, 'visite', 'visites')} aujourd’hui.`, `${plural(now.length, 'visit', 'visits')} today.`) : T('Pas de visite aujourd’hui.', 'No visit today.')} ${T('Touchez une visite pour l’ouvrir.', 'Tap a visit to open it.')}</p></div>
-      <label class="switch faint">${T('Démo : voir la semaine de', 'Demo: see the week of')} <select id="tech">${S.techs.map((t) => `<option value="${t.id}" ${t.id === S.tech ? 'selected' : ''}>${h(t.name)}, ${t.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${plural(t.visits, T('visite', 'visit'), T('visites', 'visits'))}</option>`).join('')}</select></label></div>
+      <p class="lede">${now.length ? T(`${plural(now.length, 'visite', 'visites')} aujourd’hui.`, `${plural(now.length, 'visit', 'visits')} today.`) : T('Pas de visite aujourd’hui.', 'No visit today.')}</p></div>
+      <label class="switch faint">${T('Démo : technicien', 'Demo: technician')} <select id="tech">${S.techs.map((t) => `<option value="${t.id}" ${t.id === S.tech ? 'selected' : ''}>${h(t.name)}, ${t.site === 'PARIS' ? 'Paris' : 'Lyon'}, ${((n) => T(`${n} aujourd’hui`, `${n} today`))(t.id === S.tech ? now.length : t.visits)}</option>`).join('')}</select></label></div>
     ${S.result ? resultCard(S.result) : ''}
     ${vanCard(now)}
     ${S.day.length ? days.map((d) => `<section class="stack"><h2>${d === today ? T('Aujourd’hui, ', 'Today, ') : ''}${dayName(d)}</h2>
       ${S.day.filter((r) => r.day === d).map((r) => (r.id === open ? visitCard(r) : visitRow(r))).join('')}</section>`).join('') : `<div class="empty">${T('Aucune visite prévue cette semaine.', 'No visit planned this week.')}</div>`}${foot()}</div>`;
 }
-const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"${fresh(r)}><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${machine(r.machine)}<br>${symptom(r)}</span></span>${r.status === 'assigned' ? prioTag(r.priority) : `<span class="tag wait">${T(...STATUS[r.status])}</span>`}</button>`;
+const visitKind = (r) => T(...(KIND[r.kind] || KIND.depannage));
+const visitRow = (r) => `<button class="pick" data-act="open" data-id="${r.id}"${fresh(r)}><strong class="num time">${r.slot.slice(0, 5)}</strong><span class="grow"><strong>${h(r.customer.name)}</strong><br><span class="faint">${visitKind(r)} · ${machine(r.machine)}</span></span>${r.status !== 'assigned' ? `<span class="tag wait">${T(...STATUS[r.status])}</span>` : r.priority === 'P1' ? prioTag('P1') : ''}</button>`;
 // What to put in the van before leaving: the parts today's visits need for sure, and the likely ones.
+const LIKELY = 0.1;
 function vanCard(visits) {
   const rows = [];
   for (const r of visits) {
     if (r.status !== 'assigned' || r.kind === 'preventive') continue;
-    for (const p of r.parts) if (r.need || p.p >= 0.1) rows.push({ r, p, at: spot(r, p), inVan: (spot(r, p) || {}).place === 'van', loaded: r.loaded.includes(p.ref) });
+    for (const p of r.parts) {
+      const at = spot(r, p), inVan = !!at && at.place === 'van', loaded = r.loaded.includes(p.ref);
+      if (r.need || (p.p >= LIKELY && (inVan || loaded || canTake(at)))) rows.push({ r, p, at, inVan, loaded });  // a likely part out of reach is not something to take
+    }
   }
   if (!rows.length) return '';
   rows.sort((a, b) => !!b.r.need - !!a.r.need || b.p.p - a.p.p);
@@ -579,13 +585,27 @@ function vanCard(visits) {
     stuck && T(`${plural(stuck, 'pièce indispensable n’est', 'pièces indispensables ne sont')} pas à l’agence : appelez le bureau avant de partir.`, `${plural(stuck, 'needed part is', 'needed parts are')} not at your site: call the office before you leave.`)].filter(Boolean).join(' ');
   return `<section class="card stack van"><div><h2>${T('Avant de quitter l’agence', 'Before you leave the depot')}</h2>
     <p class="hint">${todo || (rows.every((x) => x.inVan || x.loaded) ? T('Votre camion a ce qu’il faut pour aujourd’hui.', 'Your van has what today’s visits need.') : T('Rien à prendre à l’agence.', 'Nothing to pick up at the depot.'))}</p></div>
-    <div class="parts">${rows.map(({ r, p, at, inVan, loaded }) => `<div class="part known"><div class="between"><div><div>${h(partName(p.name))} ${r.need ? `<span class="tag p1">${T('Indispensable', 'Needed')}</span>` : `<span class="tag">${T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)}</span>`}</div>
+    <div class="parts">${rows.map(({ r, p, at, inVan, loaded }) => `<div class="part known"><div class="between"><div><div>${h(partName(p.name))} ${r.need ? '' : `<span class="tag">${T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)}</span>`}</div>
       <div class="faint">${r.slot.slice(0, 5)}, ${h(r.customer.name)}</div><div class="faint">${place(at)}</div></div>
       ${inVan ? '' : loaded ? `<span class="tag ok">${T('Chargée', 'Loaded')}</span>` : canTake(at) ? `<button class="btn ghost small" data-act="take" data-id="${r.id}" data-ref="${p.ref}">${T('Je la prends', 'I take it')}</button>` : ''}</div></div>`).join('')}</div></section>`;
+}
+// The likely parts, or the plain answer that none stands out. The rest waits behind a link.
+function visitParts(r) {
+  if (r.kind === 'preventive') return '';
+  if (!r.parts.length) return parts(r);
+  const likely = r.parts.filter((p) => r.need || p.p >= LIKELY), rest = r.parts.filter((p) => !likely.includes(p)), open = S.more === r.id;
+  const waiting = r.status === 'assigned', listed = r.day === S.meta.now.slice(0, 10);  // today's likely parts are already in "Before you leave the depot"
+  const usual = r.no_part == null ? '' : T(`${pct(r.no_part)} des pannes semblables n’ont demandé aucune pièce.`, `${pct(r.no_part)} of similar breakdowns needed no part.`);
+  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : likely.length ? T('Pièces probables', 'Likely parts') : T('Aucune pièce ne se détache', 'No part stands out')}</h3>
+    ${r.need || !usual ? '' : `<p class="hint">${usual}</p>`}
+    ${likely.length ? `<div class="parts">${likely.map((p) => partRow(r, p, waiting && !listed)).join('')}</div>` : ''}
+    ${r.need || (!rest.length && !r.reliability) ? '' : `<button class="link" data-act="more" data-id="${r.id}" aria-expanded="${open}">${open ? T('Masquer', 'Hide') : rest.length ? T('Voir les pièces possibles', 'See the possible parts') : T('Peut-on s’y fier ?', 'How reliable is this?')}</button>`}
+    ${open ? `${trustLine(r.reliability)}${rest.length ? `<div class="parts">${rest.map((p) => partRow(r, p, waiting)).join('')}</div>` : ''}` : ''}</div>`;
 }
 function visitCard(r) {
   const c = r.customer, addr = `${c.address || ''}, ${c.postcode || ''} ${c.city || ''}`;
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
+  const busy = [S.leaving, S.closing].some((x) => x && x.id === r.id), back = `<button class="link center" data-act="back">${T('Retour', 'Back')}</button>`;
   let act = '';
   if (S.leaving && S.leaving.id === r.id) {
     const eta = new Date(new Date(S.meta.now).getTime() + S.leaving.minutes * 60000);
@@ -593,19 +613,18 @@ function visitCard(r) {
       <p class="hint">${T('43 min est le trajet habituel à Paris. Corrigez avec votre GPS.', '43 min is the usual trip in Paris. Correct it with your sat nav.')} <a href="${map}" target="_blank" rel="noopener">${T('Ouvrir l’itinéraire', 'Open the route')}</a></p></div>
       <div class="stepper"><button data-act="minutes" data-by="-5" aria-label="-5">−</button><strong class="num">${S.leaving.minutes}</strong><button data-act="minutes" data-by="5" aria-label="+5">+</button></div>
       <p class="soft center">${T('Le client verra : arrivée vers ', 'The customer will see: arriving at about ')}<strong>${String(eta.getHours()).padStart(2, '0')}:${String(eta.getMinutes()).padStart(2, '0')}</strong></p>
-      <button class="btn big" data-act="go" data-id="${r.id}">${T('Je pars, prévenir le client', 'I am leaving, tell the customer')}</button></div>`;
-  } else if (S.closing && S.closing.id === r.id) act = closingForm(r);
+      <button class="btn big" data-act="go" data-id="${r.id}">${T('Je pars, prévenir le client', 'I am leaving, tell the customer')}</button>${back}</div>`;
+  } else if (S.closing && S.closing.id === r.id) act = closingForm(r) + back;
   else if (r.status === 'assigned') act = `<button class="btn big" data-act="leaving" data-id="${r.id}">${T('En route', 'On my way')}</button>`;
   else if (r.status === 'on_the_way') act = `<p class="soft center">${T('Le client attend votre arrivée vers ', 'The customer expects you at about ')}<strong>${hour(r.eta)}</strong></p><button class="btn big" data-act="arrive" data-id="${r.id}">${T('Je suis arrivé', 'I have arrived')}</button>`;
-  else if (r.status === 'on_site') act = `${liveDispatch.delay(r)}<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>`;
+  else if (r.status === 'on_site') act = `<button class="btn big red" data-act="closing" data-id="${r.id}">${T('Terminer la visite', 'Finish the visit')}</button>${liveDispatch.delay(r)}`;
   return `<article class="card stack"${fresh(r)}>
-    <div class="between"><strong class="num">${slot(r.slot)}</strong><span>${prioTag(r.priority)} <span class="tag">${T(...(KIND[r.kind] || KIND.depannage))}</span></span></div>
+    <div class="between"><strong class="num">${slot(r.slot)}</strong>${r.priority === 'P1' ? prioTag('P1') : ''}</div>
     <div><h3>${h(c.name)}</h3><a class="faint" href="${map}" target="_blank" rel="noopener">${h(addr)}</a></div>
-    <div><p>${machine(r.machine)}</p><p class="soft">${symptom(r)}</p>${said(r)}</div>
+    <div><p>${machine(r.machine)}</p><p class="soft">${r.need || r.code || r.text || r.kind === 'preventive' ? symptom(r) : visitKind(r)}</p>${said(r)}</div>
     ${track(r)}
-    ${liveDispatch.stock(r)}
-    ${r.kind !== 'preventive' && !(S.closing && S.closing.id === r.id) ? parts(r, r.status === 'assigned') : ''}
-    ${act}</article>`;
+    ${act}
+    ${busy ? '' : liveDispatch.stock(r) + visitParts(r)}</article>`;
 }
 // Voice: the browser turns speech into text and the report is read as soon as the technician stops talking.
 // Browsers without speech recognition keep the text box, which does the same job.
@@ -713,7 +732,8 @@ function render(force) {
   chrome();
   const html = S.role === 'learn' ? viewLearn() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
   if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
-  S.quiet = false; S.opened = null;
+  if (!document.querySelector('#app .sk')) S.quiet = false;  // still loading: what comes next is not news
+  S.opened = null;
 }
 async function refresh(force) {
   try {
@@ -781,6 +801,9 @@ const ACTIONS = {
   steps: () => { S.steps = !S.steps; },
   ptab: (d) => { S.ptab = d.key; },
   vtab: (d) => { S.vtab = d.key; S.vq = ''; S.vopen = null; },
+  more: (d) => { S.more = S.more === d.id ? null : d.id; },
+  back: () => { S.leaving = S.closing = null; },
+  late: (d) => { S.late = S.late === d.id ? null : d.id; },
   visit: (d) => { S.vopen = S.vopen === d.id ? null : d.id; },
   approve: (d) => post(d.id, 'invoice'),
   ...liveDispatch.actions,
@@ -798,8 +821,8 @@ const ACTIONS = {
   take: (d) => post(d.id, 'parts', { ref: d.ref }),
   leaving: (d) => { S.leaving = { id: d.id, minutes: S.meta.usual_trip }; },
   minutes: (d) => { S.leaving.minutes = Math.max(5, S.leaving.minutes + Number(d.by)); },
-  go: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
-  arrive: (d) => post(d.id, 'travel', { tech: S.tech, action: 'arrive' }),
+  go: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; S.quiet = true; },
+  arrive: async (d) => { await post(d.id, 'travel', { tech: S.tech, action: 'arrive' }); S.quiet = true; },
   closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
   dictate: (d) => { if (mic) mic.stop(); else listen(d.id); },
   read: async (d) => {
