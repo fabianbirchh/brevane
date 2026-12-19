@@ -122,16 +122,14 @@ def _cover(cases, kit, every=RESTOCK_DAYS):
 
 
 def switch(sites, limit=CAPEX_LIMIT):
-    """What changing the kits costs, gross and net of the parts that go back to the warehouse, and the van-by-van way:
-    at each weekly refill, as many vans as fit under `limit`, the site that avoids most return visits per euro first."""
-    steps = []
-    for s in sorted(sites, key=lambda s: -s["avoided_year"] / max(s["switch_buy"], 1)):
-        van = s["switch_buy"] / s["vans"]
-        per = max(1, min(int(limit // van), s["vans"]))
-        steps.append(dict(site=s["site"], name=s["name"], vans=s["vans"], per_week=per, weeks=-(-s["vans"] // per),
-                          week_cost=round(per * van), van_buy=round(van), van_net=round((s["switch_buy"] - s["switch_back"]) / s["vans"])))
+    """What changing every kit costs, gross and net of the parts that go back to the warehouse, and a pilot: as many vans as fit
+    under `limit`, at the site that avoids most return visits per euro. The limit is on the whole investment, so the rest needs approval."""
+    best = max(sites, key=lambda s: s["avoided_year"] / max(s["switch_buy"], 1))
+    van = best["switch_buy"] / best["vans"]
+    vans = min(int(limit // van), best["vans"])
     buy, back = sum(s["switch_buy"] for s in sites), sum(s["switch_back"] for s in sites)
-    return dict(buy=buy, back=back, net=buy - back, limit=limit, steps=steps, weeks=sum(x["weeks"] for x in steps))
+    return dict(buy=buy, back=back, net=buy - back, limit=limit, vans=sum(s["vans"] for s in sites),
+                pilot=dict(name=best["name"], vans=vans, cost=round(vans * van)))
 
 
 @lru_cache(maxsize=1)
