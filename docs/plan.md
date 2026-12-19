@@ -138,7 +138,7 @@ Only on text, and a person always confirms the result.
 | Moment | AI model | Without a key |
 |---|---|---|
 | The technician finishes | **Needed.** Turns the sentence into parts, minutes and outcome | The technician picks them with buttons |
-| The customer writes instead of picking | Optional, only when our own classifier is unsure. **Not built yet**: today our classifier always decides | Our classifier decides and the office can change it |
+| The customer writes instead of picking | Only when our own classifier does not know all the words. The customer sees the fault before sending and can change it | Our classifier decides when it is sure; otherwise the office reads the customer's words |
 
 **Written or spoken, one text box.** The technician taps "Dictate" and speaks, or types. The browser turns speech into text at no cost, in the language of the screen (French or English), and the report is filled in when they stop talking. Chrome and Safari can do it; elsewhere the button is hidden and the text box does the same job. The browser may send the audio to its maker's speech service (Google, Apple). Our model only ever receives text, so we need no paid speech service. To test on a real phone before the demo.
 
@@ -170,7 +170,7 @@ Specialty (refrigeration or kitchen) is shown but gives no points: in the data, 
 
 We group by place and not by type of fault. Two similar breakdowns rarely need the same part: 82 of 2,442 pairs did. The exception is a return visit, where the part is already known.
 
-Distances come from geocoded addresses, in a straight line times 1.3, with no traffic. Replaying the 190 visits of 1-5 December, the dispatcher needs **30% fewer estimated kilometres** than the office's schedule (2,722 against 3,871), and 15 visits find their part already in the van against 2. It keeps every day and slot, and changes the technician on 146 visits. The cost: the same technician returns on 24 of 90 return visits, against 68 today. The office can always keep the first technician. Run `python3 analysis/dispatch_check.py` to repeat it.
+Distances come from geocoded addresses, in a straight line times 1.3, with no traffic. Replaying the 190 visits of 1-5 December, the dispatcher needs **29% fewer estimated kilometres** than the office's schedule (2,756 against 3,871), and 15 visits find their part already in the van against 2. It keeps every day and slot, and changes the technician on 146 visits. The cost: the same technician returns on 23 of 88 return visits, against 68 today. The office can always keep the first technician. Run `python3 analysis/dispatch_check.py` to repeat it.
 
 The weights are our own judgement, not something the data proves. The screen shows the reasons. A Paris technician makes about two visits a day, each with a two-hour slot, so **choosing who goes matters more than ordering the stops**.
 
@@ -230,7 +230,7 @@ Brévane needs about €1M a year. This does not deliver all of it, and the line
 | Lyon invoices charged by mistake to contract customers | 320 invoices, €48k a year | Disputes avoided | The contract is applied before the invoice goes out |
 | Calls asking when the technician is coming | 1 h 30 a day for the Paris scheduler | Time | The customer's page answers |
 | Overdue visit invoices | €570k on 1 December | Cash, once | Chased from day one |
-| Kilometres | 30% fewer, estimated | Time and fuel | Straight-line estimate on one week |
+| Kilometres | 29% fewer, estimated | Time and fuel | Straight-line estimate on one week |
 
 **Price and contract for the CEO:** still to write. It needs no hiring and no investment above €10k.
 
@@ -274,7 +274,7 @@ flowchart LR
 
 - **Python standard library and plain HTML, CSS and JavaScript.** Nothing to install, and we can both explain every file.
 - **One server, one address.** The three screens share the same live requests, so what the customer sends appears in the office.
-- **The server reads the organisers' files when it starts** and learns from them, with no intermediate file. It takes 1.4 s and 320 MB on our laptop; the free Render plan has 512 MB and a slower processor, so we check this in step 1.
+- **The server reads the organisers' files when it starts** and learns from them, with no intermediate file. It peaks at about 230 MB on our laptop; the free Render plan has 512 MB.
 - **The app's clock is Tuesday 1 December 2026, 9:30 am**, when the schedule was exported. It is written on screen.
 - **Requests live in memory** and reset when the server restarts. Enough for a demo; a real version needs a database.
 - **No login, as the rules require.** A real version would send each customer a private link.
@@ -291,7 +291,10 @@ flowchart LR
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
 | `app/core.py` | The state of the demo: requests, statuses, where the part is and the invoice | Working end to end (Fabian); tests in `tests/test_workflow.py` |
 | `app/rules.py` | Contract, invoice line by line, doubts, where the part is, payment steps, contract offers and renewals | Done (Pau), checked by `analysis/rules_check.py`. The app uses its payment steps; where the part is and the invoice on screen still come from `core.py` |
-| `app/revenue.py` | Visits not billed yet, contract offer on the invoice, leak-check letters, how each customer pays and the collection queue | Done (Pau), checked by `analysis/revenue_check.py`. The office screen uses the collection queue; the rest is not on a screen yet |
+| `app/revenue.py` | Visits not billed yet, contract offer on the invoice, leak-check letters, how each customer pays and the collection queue | Done (Pau), checked by `analysis/revenue_check.py`. All of it is on the office's Invoices tab, except the payer profiles, which only set the order and the steps |
+| `app/live.py`, `app/live_state.py` | Live dispatch: proposals, parts set aside, delays, absences and cancelled visits; saves the state of the demo | Working (Pau); tests in `analysis/test_live.py` |
+| `app/kit.py` | A van kit for the same money, chosen on past visits, and a pilot under €10k | Done (Pau), on the learning page; checked by `analysis/kit_check.py` |
+| `app/scenarios.py`, `app/balance.py`, `app/route_map.py` | The December schedule against our dispatcher, with the route map | Done (Pau); tests in `analysis/` |
 | `app/export.py` | Invoices as a file with Sage's columns for Paris and EBP's for Lyon | Done; importing it into Sage or EBP is not tested |
 | `app/report.py` | Technician's sentence to parts, minutes and outcome; customer's words to a fault code when the classifier is not sure | Done and tested with the real model |
 | `app/server.py` | API and pages | Working and online (Fabian) |
@@ -321,6 +324,14 @@ Agreed first, so we can work at the same time.
 | `POST /api/requests/{id}/invoice` | Office | Approve or correct |
 | `POST /api/requests/{id}/confirm` | Customer | "It works" or "still broken" |
 | `POST /api/requests/{id}/paid` | Office | Marks the invoice as paid |
+| `POST /api/requests/{id}/receive` | Office | Records that the missing part arrived |
+| `POST /api/requests/{id}/delay` | Technician | "I am running late", in minutes |
+| `POST /api/requests/{id}/cancel` | Customer | Cancels a request |
+| `POST /api/availability` | Office | A technician is absent one day |
+| `POST /api/dispatch` | Office | Dispatch settings: detour limit and automatic mode |
+| `POST /api/follow` | Office | Marks a contract proposal or leak-check letter as sent, or adds the check to a visit |
+| `GET /api/scenarios` | Office | The December schedule against our dispatcher |
+| `GET /api/kit` | Learning page | The proposed van kit |
 | `GET /api/export/{site}` | Office | Approved invoices in that site's columns |
 
 A request moves through: `received` → `assigned` → `on_the_way` → `on_site` → `done` → `to_review` or `ready` → `invoiced` → `paid`. `done` lasts until the customer answers or two working days pass; "still broken" sends it back to `received`. If a part is missing: `on_site` → `waiting_part` → `assigned`.
@@ -346,7 +357,6 @@ Each step must work online before the next one starts.
 |---|---|---|
 | **Owns** | The three screens, the server that connects them, the AI model, the parts model and its learning loop, deployment | The dispatcher, and the rules behind them |
 | **Files** | `app/server.py`, `app/static/`, `app/report.py`, `app/parts.py`, `app/learning.py` | `app/symptoms.py`, `app/dispatch.py`, `app/rules.py`, `app/geo/` |
-| **Next** | Skeleton online with one request crossing the three screens | Where each part is (vans, warehouses, other site), then the invoice and payment steps, then the map |
 
 Pau's files are plain Python functions that the server calls. If a function changes its name or what it returns, say so before pushing.
 

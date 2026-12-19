@@ -15,8 +15,8 @@ Saturday 19 December 2026. Full rules in [challenge/04-rules-and-submission.md](
 ## What we submit
 
 - [ ] Team name
-- [ ] Public repo, with the links and the chart at the top of `README.md`
-- [ ] App URL, online and with no login
+- [x] Public repo, with the links and the chart at the top of `README.md`
+- [x] App URL, online and with no login
 - [ ] Demo link that opens without asking for access
 - [ ] Chart of how we built with AI: in `README.md` and uploaded separately on BuilderBase. It must show which models and tools we used and why, how we split the work, and the path from data to deployment
 
@@ -52,12 +52,12 @@ The opening talk also asked teams to sell the product to the CEO during the 3 mi
 - [ ] Both of us are in the same BuilderBase team
 - [x] Choose the problem and who we solve it for: [plan.md](plan.md)
 - [x] Decide whether the app needs an AI model key: yes, Claude Haiku 5.5
-- [ ] Deploy an empty first version, so 17:00 brings no surprises
+- [x] Deploy an empty first version, so 17:00 brings no surprises
 
 ## Final check
 
 ```bash
-python3 scripts/check_submission.py --url https://OUR-URL
+python3 scripts/check_submission.py --url https://sitot.onrender.com
 ```
 
 Then open the URL in a private window and on a phone.

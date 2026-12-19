@@ -1,115 +1,143 @@
-# Sitôt
+<h1 align="center">Sitôt</h1>
 
-*Sitôt dit, sitôt fait*: no sooner said than done. A breakdown goes from the customer to the office to the technician to the invoice, with the right part in the van. Built for Brévane Froid & Cuisine.
+<p align="center"><em>Sitôt dit, sitôt fait</em>: no sooner said than done.</p>
 
-Kaoly Hackathon, Paris, 19 December 2026.
+<p align="center"><strong>From breakdown to payment with no phone calls and no paper:<br>the right technician, with the right part.</strong></p>
 
 | | |
 |---|---|
 | **Team** | WorkHardPartyHarder: Fabian and Pau |
 | **Live app** | https://sitot.onrender.com |
 | **Demo** | Pending |
-| **AI orchestration chart** | [Below](#how-we-work-with-ai) |
+| **AI orchestration chart** | [How we built it with AI](#how-we-built-it-with-ai) |
 
-## Status
+<p align="center">
+  <img src="docs/images/customer.png" width="21%" alt="Customer screen: the technician is on the way, with the arrival time">
+  <img src="docs/images/office.png" width="56%" alt="Office screen: an urgent request, three technicians to choose from and the most likely parts">
+  <img src="docs/images/technician.png" width="21%" alt="Technician screen: the report filled in by AI from one sentence, ready to check and send">
+</p>
 
-The three screens (customer, office, technician) work end to end on Brévane's real schedule of 1-5 December. It is online at https://sitot.onrender.com, with no login. The technician types or dictates one sentence, an AI model (Claude Haiku 5.5) fills in the report, code checks it against the catalogue, and the technician confirms. If the model is not available, the buttons do the same job.
+Sitôt is one web app for the three people a breakdown goes through at Brévane Froid & Cuisine, in Paris and in Lyon.
 
-Run it: `python3 app/server.py`, then open port 8000 on your machine in a browser. It needs Python 3.9 or later and nothing else.
+| Customer | Office | Technician |
+|---|---|---|
+| Reports the breakdown in four questions and follows the visit without calling | Sees who to send and which parts are likely, and confirms in one click | Knows what to load, then says in one sentence what was done |
+| Confirms that it works and sees the invoice line by line | Reviews only the doubtful invoices and sees who to chase first | Checks what the AI understood and sends it |
 
-**From breakdown to payment with no phone calls and no paper: the right technician, with the right part.** One web app for three people: the customer reports, the office confirms who goes, the technician knows what to load and the invoice comes out calculated and followed until it is paid, in Paris and in Lyon.
+## Try it in two minutes
 
-- [The plan](docs/plan.md)
-- [Evidence that it can work](docs/evidence.md)
-- [The parts model: what it is, how good it is and where it fails](docs/model.md)
-- [What we know about Brévane](docs/understanding-brevane.md)
-- [Every figure and how it is calculated](docs/figures.md)
-- [Submission checklist](docs/submission.md)
+No login. Open **https://sitot.onrender.com** and switch screens at the top.
+
+1. **Customer:** pick *Pausa Café Puteaux*, then the blast chiller. Write what is wrong in your own words, in any language, and send the request.
+2. **Office:** open the request, look at *Why this order?* and send the recommended technician.
+3. **Technician:** choose that technician in the list. Tap *On my way*, *I have arrived* and *Finish the visit*, then write what was done: `Joint de porte remplacé, 45 minutes, ok.` If it asks which gasket, pick one and send.
+4. **Customer:** confirm that it works. The invoice is there, line by line.
+
+The clock is frozen at Tuesday 1 December 2026, 9:30 am, the moment of Brévane's real schedule.
+
+## How we built it with AI
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420, "nodeSpacing": 40, "rankSpacing": 32}}}%%
+flowchart TD
+  RAW["<b>DATA ROOM</b><br>20 exports, 15 interviews, 13 memos"] --> READ["<b>RESEARCH</b><br>Claude Code reads the rules and loads both sites"]
+  READ --> CHECK{{"Does our price match the real invoices?"}}
+  CHECK -- "No: review the rule" --> READ
+  CHECK -- "Yes: 98% Paris, 90% Lyon" --> PICK(["<b>Fabian and Pau</b> pick the problem and the idea"])
+  PICK --> TEST{{"Does it work on visits it has not seen?"}}
+  TEST -- "No: drop the claim" --> PICK
+  TEST -- "Yes: missing part in our top 3, 71%" --> PLAN["<b>ARCHITECTURE</b><br>Claude Code: one plan, the API, who owns each file"]
+  PLAN --> F["<b>FABIAN</b><br>Claude Code<br>Screens, server, report reader,<br>parts model, invoice export"]
+  PLAN --> P["<b>PAU</b><br>Claude Code and Codex<br>Who goes, distances, van kit,<br>invoice and payment rules"]
+  F --> QA{{"<b>QA</b><br>Automated tests, Codex reviews, full path in a browser"}}
+  P --> QA
+  QA -- "Fails: fix" --> PLAN
+  QA -- "Works: push to main" --> LIVE["<b>DEPLOYMENT</b><br>Render publishes each push"]
+
+  classDef person fill:#171719,stroke:#171719,color:#ffffff
+  classDef gate fill:#e5352b,stroke:#e5352b,color:#ffffff
+  classDef step fill:#f1f0ec,stroke:#b9b8b2,color:#171719
+  class PICK person
+  class CHECK,TEST,QA gate
+  class RAW,READ,PLAN,F,P,LIVE step
+```
+
+**Black:** people decide. **Red:** a check that can send the work back. **Grey:** a step of the work.
+
+| Model or tool | Where | Used for |
+|---|---|---|
+| Claude Opus 5.5 | Claude Code | Loading the data, the figures, the dispatcher, the report reader, the invoice export, the learning loop |
+| Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
+| Codex | Coding agent | Code reviews of the dispatcher and the rules, and part of the live dispatch and stock work |
+| Claude Haiku 5.5 | Inside the app | Reading short texts with a fixed answer format, so the cheapest model is enough: about $0.0006 per report, 1 to 3 seconds |
+
+## What AI does inside the app
+
+```mermaid
+%%{init: {"flowchart": {"wrappingWidth": 420, "nodeSpacing": 40, "rankSpacing": 32}}}%%
+flowchart TD
+  C(["<b>Customer</b> says what is wrong"]) --> A["<b>AI</b> turns the words into one known fault"]
+  A --> S["<b>Code</b> finds the likely parts and who can go"]
+  S --> O(["<b>Office</b> confirms who goes"])
+  O --> T(["<b>Technician</b> says what was done"])
+  T --> H["<b>AI</b> turns the sentence into parts, minutes and outcome"]
+  H --> T2(["<b>Technician</b> checks and sends"])
+  T2 --> I["<b>Code</b> writes the invoice from contract and price list"]
+  I --> Y(["<b>Customer</b> says if it works"])
+  T2 -. "each visit improves<br>the next suggestion" .-> S
+
+  classDef person fill:#171719,stroke:#171719,color:#ffffff
+  classDef ai fill:#e5352b,stroke:#e5352b,color:#ffffff
+  classDef code fill:#f1f0ec,stroke:#b9b8b2,color:#171719
+  class C,O,T,T2,Y person
+  class A,H ai
+  class S,I code
+```
+
+**Black:** a person. **Red:** AI. **Grey:** code.
+
+**AI reads text. Code calculates every number. A person has the last word.**
+
+- Our own classifier reads the customer's words first. Claude Haiku 5.5 steps in only when it meets words it does not know.
+- Code checks each part the AI names against the catalogue. When several references fit, the technician chooses.
+- If the model is not available, the technician fills in the same report with buttons.
 
 ## What we found in the data
 
-Last 12 months, to 30 November 2026.
+Last 12 months, to 30 November 2026. [figures.md](docs/figures.md) explains how each one is calculated.
 
 | Staff say | The exports show |
 |---|---|
-| "I'm sure we bill everything we do" | About €131k of billable visits never invoiced |
-| 80–90% of breakdowns fixed on the first visit | 68% |
-| Lyon has half the return visits of Paris | 37% in Lyon, 36% in Paris |
-| Customers pay in about 50 days | 72 days |
+| "I'm sure we bill everything we do" | About **€131k** of billable visits never invoiced |
+| 80–90% of breakdowns fixed on the first visit | **68%** |
+| Lyon has half the return visits of Paris | **37%** in Lyon, **36%** in Paris |
+| Customers pay in about 50 days | **72 days** |
 
-## How we work with AI
+In the week of 1 December, 43 visits are waiting for a part. For **29 of them, the part is already in a Brévane warehouse or van** ([evidence](docs/evidence.md)).
 
-### How we built it
+## Which part will be missing?
 
-```mermaid
-flowchart TD
-  RAW["Brévane data room<br>20 exports, 15 interviews, 13 memos"] --> READ["RESEARCH<br>Claude Code reads interviews and rules,<br>writes Python that loads both sites"]
-  READ --> CHECK{"Does our price match<br>the real invoices?"}
-  CHECK -- "No: review the rule" --> READ
-  CHECK -- "Yes: 98% Paris, 90% Lyon" --> PICK(["Fabian and Pau pick<br>the problem and the idea"])
-  PICK --> TEST{"Does it work on visits<br>it has not seen?"}
-  TEST -- "No: drop the claim" --> PICK
-  TEST -- "Yes: missing part in our top 3, 71%" --> PLAN["ARCHITECTURE<br>One plan with the API and<br>who owns each file"]
-  PLAN --> F["FABIAN + Claude Code<br>screens, server, report reader,<br>invoice export"]
-  PLAN --> P["PAU + Claude Code<br>who goes, distances,<br>replay of the December schedule"]
-  F --> QA{"QA<br>Full path in a browser, Paris and Lyon.<br>Report reader tried on past reports"}
-  P --> QA
-  QA -- "Fails: fix" --> F
-  QA -- "Works: push to main" --> LIVE["DEPLOYMENT<br>Render publishes each push"]
-```
+A missing part is what sends a technician back a second time. We trained a small model from zero on Brévane's past visits. It suggests three parts for each breakdown, shows how reliable the suggestion is and costs nothing to run.
 
-Rounded box: people decide. Diamonds: a check that can send the work back.
-
-| Model | Where | Used for |
-|---|---|---|
-| Claude Opus 5.5 | Claude Code | Loading the data and the figures, the dispatcher, the report reader, the invoice export, the learning loop |
-| Claude Fable 5.2 | Claude Code | The plan and its review against the rules, the parts model, the screens |
-| Claude Haiku 5.5 | Inside the app | Reading the technician's report, and the customer's own words when our classifier does not know them all (any language). They are short texts with a fixed answer format, so the cheapest model is enough: about $0.0006 per report and $0.0001 per customer sentence, 1 to 3 seconds |
-
-Each commit names the model that helped write it.
-
-### What AI does inside the app
-
-```mermaid
-flowchart TD
-  C(["Customer<br>reports a breakdown"]) --> S["Code: likely fault and parts,<br>learned from past visits"]
-  C -- "words our classifier<br>does not know" --> A["Claude Haiku 5.5:<br>words to one known fault"]
-  A --> C2(["Customer<br>sees the fault, can change it"])
-  C2 --> S
-  S --> D["Code: who can go,<br>by distance, part and workload"]
-  D --> O(["Office<br>confirms who goes"])
-  O --> T(["Technician<br>says what they did"])
-  T --> H["Claude Haiku 5.5: sentence to<br>parts, minutes and outcome"]
-  H --> K["Code: is each part<br>in the catalogue?"]
-  K --> T2(["Technician<br>corrects and confirms"])
-  T2 --> I["Code: invoice from<br>contract and price list"]
-  T2 --> L["Code: the parts model learns<br>from the confirmed visit"]
-  L -. "better odds for<br>the next breakdown" .-> S
-  I --> Y(["Customer<br>says if it works"])
-```
-
-Claude reads text. Code calculates every number. A person confirms each step. If the model is not available, the technician fills in the same report with buttons, and the customer picks the fault from a list or the office reads their words.
-
-### Our own model: which part will be missing
-
-We trained two small models from zero on Brévane's past breakdowns. The first turns the customer's words into one of 13 faults (Naive Bayes); Claude Haiku 5.5 does it when they use words it has not seen. The second gives the three parts most likely needed for that fault, machine type and brand (frequencies with hierarchical smoothing). It answers in under a millisecond, costs nothing per prediction and can show the visits behind each answer.
-
-The exam: 1,898 visits of June to November 2026 that stopped for lack of a part. The model had not seen them.
+We tested it on 1,898 visits of June to November 2026 that stopped for lack of a part, none of which it had seen.
 
 | Way of choosing three parts | Missing part found |
 |---|---|
 | The brand's three most used parts | 38.1% |
 | The three most used on that machine type and brand | 50.8% |
-| A neural network we trained on the same data | 70.1% |
+| A neural network trained on the same data | 70.1% |
 | **Our model** | **71.4%** (95% interval 69.3 to 73.4%) |
 
-The neural network is level with ours, so we kept the simpler one. We also asked Claude Haiku 5.5 on 240 of these visits: with the catalogue alone it found 30.4%, against 68.3% for ours. Given Brévane's past breakdowns it came close, 64.6% against 69.5% on the 164 visits it answered before our spending limit. The company's own history is what makes the difference.
+The neural network is level with ours, so we kept the simpler one. The [model card](docs/model.md) has every test, including Claude on the same task, and what the model does not do.
 
-Two checks that it really learns: taught with the parts shuffled, it drops to 27.6%; and when it gives a part 20% or more (24.6% on average), that part is needed 23.1% of the time. [The full model card](docs/model.md) has every test, the results by machine and what the model does not do.
+<details>
+<summary><strong>It learns from every visit</strong></summary>
 
-### The learning loop
+<br>
 
-Each visit the technician confirms goes into the parts model at once, and the next similar breakdown gets updated odds. If the customer then says it is still broken, the model forgets that repair and learns from the return visit that fixes it, with every part it used. The page **[Every visit makes it better](https://sitot.onrender.com/#learn)** shows Brévane's 24 months replayed: each month the model first answers breakdowns it has not seen, and only then learns from them.
+Each visit the technician confirms goes into the model at once. If the customer says it is still broken, the model forgets that repair and learns from the visit that fixes it. This is counting in code, not training Claude.
+
+[Every visit makes it better](https://sitot.onrender.com/#learn) replays Brévane's 24 months: each month the model first answers breakdowns it has not seen, and only then learns from them.
 
 | The model stops learning after | Missing part in its top 3, June to November 2026 |
 |---|---|
@@ -118,11 +146,16 @@ Each visit the technician confirms goes into the parts model at once, and the ne
 | 12 months | 68.6% |
 | **Never: our loop** | **71.5%** |
 
-Tested on the 1,898 visits that stopped because a part was missing, using only the customer's words, the machine type and its brand. Most of the gain comes in the first six months; after that it is slow and uneven. This is counting in code (`app/learning.py`), not training Claude. Visits closed in the live app are kept in memory and reset when the server restarts.
+Most of the gain comes in the first six months. After that it is slow and uneven.
 
-### How far to trust each suggestion
+</details>
 
-Every set of suggested parts carries a reliability level. It depends on how much of the odds the three parts hold and on how many similar breakdowns we know. The percentage on screen is not the model's own opinion, which is too optimistic: when it says 84%, it is right 71% of the time. It is how often suggestions at that level held the missing part in past visits.
+<details>
+<summary><strong>It says how far to trust it</strong></summary>
+
+<br>
+
+The reliability on screen is how often suggestions at that level held the missing part in past visits. It is not the model's own opinion, which is too optimistic: when it says 84%, it is right 71% of the time.
 
 | Reliability | Before June 2026 | June to November 2026 | Visits, June to November |
 |---|---|---|---|
@@ -130,21 +163,56 @@ Every set of suggested parts carries a reliability level. It depends on how much
 | Medium | 68% | 68% | 940 |
 | Low | 58% | 65% | 109 |
 
-## Reproduce the figures
+</details>
 
-Python 3.9 or later, no packages to install:
+## Run it
+
+Python 3.9 or later. Nothing to install.
 
 ```bash
-python3 analysis/figures.py    # the case
-python3 analysis/evidence.py   # tests behind the plan, takes about a minute
-python3 app/learning.py         # the learning loop, month by month
-python3 analysis/model_card.py   # every test of the parts model, writes docs/model.md
-python3 analysis/compare_models.py   # against a neural network and an LLM, needs Node
-python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
+python3 app/server.py
 ```
+
+Then open port 8000 on your machine in a browser. To use the AI model, copy `.env.example` to `.env` and add a Claude API key. Without one, the buttons do the same job.
+
+<details>
+<summary><strong>Run the tests and reproduce the figures</strong></summary>
+
+<br>
+
+```bash
+python3 -m unittest discover -s tests      # the app
+python3 -m unittest discover -s analysis   # dispatch, routes and van kit
+
+python3 analysis/figures.py          # the case
+python3 analysis/evidence.py         # the tests behind the plan
+python3 analysis/model_card.py       # every test of the parts model
+python3 analysis/dispatch_check.py   # replays the December schedule with our dispatcher
+python3 app/learning.py              # the learning loop, month by month
+python3 analysis/compare_models.py   # against a neural network and an LLM, needs Node
+```
+
+</details>
+
+## Find your way around
+
+| Folder | What is inside |
+|---|---|
+| [`app/`](app) | The server, the rules, the models and the three screens |
+| [`analysis/`](analysis) | Loads both sites' data and produces every figure we quote |
+| [`tests/`](tests) | The path from request to payment, tested |
+| [`data/`](data) | The organisers' exports, untouched |
+| [`docs/`](docs) | [The plan](docs/plan.md) · [The case](docs/understanding-brevane.md) · [Evidence](docs/evidence.md) · [Figures](docs/figures.md) · [Model card](docs/model.md) |
+
+## What it does not do yet
+
+- Live requests reset when the server restarts. A real version needs a database and a private link for each customer.
+- Invoices export with the columns of Sage (Paris) and EBP (Lyon). We have not tested importing them there.
+- Distances are straight-line estimates, without traffic.
+- The data is synthetic, so real customers will write in ways we have not tested.
 
 ## Credits
 
-The data and the `docs/challenge/` guides come from [abhinxx/kaoly-hackathon-2026](https://github.com/abhinxx/kaoly-hackathon-2026), as does `scripts/check_submission.py`. All companies and people in the data are fictional.
+Data, `docs/challenge/` and `scripts/check_submission.py` come from [abhinxx/kaoly-hackathon-2026](https://github.com/abhinxx/kaoly-hackathon-2026). All companies and people in the data are fictional. Customer coordinates come from [API Adresse](https://adresse.data.gouv.fr/) and municipal outlines from [API Découpage administratif](https://geo.api.gouv.fr/decoupage-administratif/communes), both by the French government.
 
-Customer coordinates in `app/geo/clients.csv` come from the French government's address service, [API Adresse](https://adresse.data.gouv.fr/). Built with Claude Code.
+Kaoly Hackathon, Paris, 19 December 2026.

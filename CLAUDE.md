@@ -1,6 +1,6 @@
 # Sitôt
 
-Working name of our product for Brévane.
+Our product for Brévane.
 
 Entry by team WorkHardPartyHarder (Fabian and Pau) for the Kaoly Hackathon, 19 December 2026. **Closes at 17:30.**
 
