@@ -1,155 +1,65 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Sitôt: commercial proposal and pilot agreement for Brévane Froid &amp; Cuisine</title>
+<title>Sitôt: one-page offer and pilot agreement for Brévane Froid &amp; Cuisine</title>
 <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   @page { size: A4; margin: 0; }
   :root { --ink: #171719; --soft: #55555b; --line: #d9d9d5; --mist: #f5f5f3; --red: #e5352b; }
   * { box-sizing: border-box; margin: 0; }
-  body { color: var(--ink); font: 400 9.8pt/1.5 Geist, "Helvetica Neue", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { color: var(--ink); font: 400 10.5pt/1.5 Geist, "Helvetica Neue", Arial, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .page { width: 210mm; height: 297mm; padding: 14mm 20mm 11mm; display: flex; flex-direction: column; overflow: hidden; }
-  .page + .page { break-before: page; }
   header { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 3.5mm; border-bottom: 1px solid var(--ink); font-size: 8.5pt; color: var(--soft); }
   .brand { color: var(--ink); font-weight: 600; font-size: 15pt; letter-spacing: -.04em; }
   .brand i { display: inline-block; width: 4.5px; height: 4.5px; background: var(--red); margin-left: 2px; }
-  footer { margin-top: auto; padding-top: 2.5mm; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10mm; font-size: 7.8pt; line-height: 1.45; color: var(--soft); }
-  footer span:last-child { white-space: nowrap; }
-  h1 { font-weight: 500; font-size: 23pt; line-height: 1.15; letter-spacing: -.025em; margin-top: 9mm; }
-  .sub { font-size: 11.5pt; color: var(--soft); margin-top: 1.5mm; }
-  h2 { font-weight: 600; font-size: 11.5pt; letter-spacing: -.01em; margin: 7.5mm 0 2mm; }
-  p + p { margin-top: 2mm; }
-  .facts { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; margin-top: 6mm; padding: 3.5mm 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-  .facts span { display: block; color: var(--soft); font-size: 8.3pt; } .facts b { font-weight: 500; }
-  table { width: 100%; border-collapse: collapse; font-size: 9.4pt; }
-  th { text-align: left; font-weight: 500; font-size: 8.5pt; color: var(--soft); padding: 0 3mm 1.6mm 0; border-bottom: 1px solid var(--ink); vertical-align: bottom; }
-  td { padding: 2mm 3mm 2mm 0; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th:last-child, td:last-child { padding-right: 0; }
-  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  tr.key td { background: var(--mist); font-weight: 500; } tr.key td:first-child { box-shadow: -2.5mm 0 var(--mist); } tr.key td:last-child { box-shadow: 2.5mm 0 var(--mist); }
-  .tight h2 { margin-top: 6mm; } .tight td { padding-top: 1.75mm; padding-bottom: 1.75mm; }
-  .small { font-size: 8.5pt; color: var(--soft); margin-top: 2mm; }
-  .parties { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin-top: 5mm; }
-  .parties span { color: var(--soft); font-size: 8.5pt; display: block; } .parties b { font-weight: 600; }
-  .articles { columns: 2; column-gap: 10mm; margin-top: 5.5mm; padding-top: 4.5mm; border-top: 1px solid var(--line); font-size: 8.9pt; line-height: 1.45; }
-  .articles div { break-inside: avoid; margin-bottom: 3.1mm; }
-  .articles h3 { font-size: 8.9pt; font-weight: 600; }
-  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin: auto 0 5mm; font-size: 9pt; }
-  .sign b { font-weight: 600; } .sign p { display: flex; gap: 3mm; margin-top: 4.6mm; color: var(--soft); }
+  h1 { font-weight: 500; font-size: 30pt; line-height: 1.12; letter-spacing: -.03em; margin-top: 10mm; }
+  .sub { font-size: 13pt; color: var(--soft); margin-top: 3mm; }
+  .offer { display: flex; align-items: center; gap: 10mm; background: var(--mist); padding: 7mm 8mm; margin-top: 9mm; }
+  .offer strong { font-weight: 600; font-size: 38pt; line-height: 1; letter-spacing: -.04em; }
+  .offer p { font-size: 12.5pt; line-height: 1.4; } .offer b { font-weight: 600; }
+  h2 { font-weight: 600; font-size: 12pt; letter-spacing: -.01em; margin: 7.5mm 0 2.2mm; }
+  table { width: 100%; border-collapse: collapse; border-top: 1px solid var(--ink); }
+  td { padding: 2mm 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td:first-child { width: 42mm; font-weight: 600; padding-right: 4mm; }
+  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 10mm; margin: auto 0 6mm; }
+  .sign b { font-weight: 600; } .sign p { display: flex; gap: 3mm; margin-top: 7mm; color: var(--soft); font-size: 9pt; }
   .sign i { flex: 1; border-bottom: 1px solid var(--ink); }
+  footer { padding-top: 2.5mm; border-top: 1px solid var(--line); font-size: 7.8pt; line-height: 1.45; color: var(--soft); }
 </style>
 
 <div class="page">
-  <header><span class="brand">Sitôt<i></i></span><span>Commercial proposal · Ref. SIT-2026-01</span></header>
+  <header><span class="brand">Sitôt<i></i></span><span>Offer and pilot agreement · Draft · 19 December 2026</span></header>
 
-  <h1>From finished work to paid invoice</h1>
-  <p class="sub">Commercial proposal for Brévane Froid &amp; Cuisine SAS</p>
+  <h1>Brévane gave away<br>€203,000 of work in a year.</h1>
+  <p class="sub">The work was done. The invoice never went out. Three quarters of it is in Lyon.</p>
 
-  <div class="facts">
-    <div><span>Prepared for</span><b>Marion Kone, CEO</b></div>
-    <div><span>Prepared by</span><b>Fabian and Pau, Sitôt</b></div>
-    <div><span>Date</span><b>19 December 2026</b></div>
-    <div><span>Valid until</span><b>8 January 2027</b></div>
+  <div class="offer">
+    <strong>€4,900</strong>
+    <p>for 90 days of Sitôt in Lyon.<br><b>Pay only if you invoice that much extra.</b></p>
   </div>
 
-  <h2>1. Summary</h2>
-  <p>Brévane already does the work that can improve its result. About <b>€203,000 of it a year never reaches an invoice</b>, and three quarters of that amount is in Lyon, where job sheets are still on paper.</p>
-  <p>Sitôt connects the customer, the office and the technician from the breakdown to the payment, in one web app that runs on the phones your team already has. We propose a <b>90-day pilot in Lyon for €4,900</b>, starting on Monday 11 January 2027. You pay at the end, and only if the pilot has recovered at least its own price.</p>
-
-  <h2>2. What your data shows</h2>
+  <h2>Why €4,900</h2>
   <table>
-    <tr><th>Over 12 months</th><th class="n">Paris</th><th class="n">Lyon</th><th class="n">Total</th></tr>
-    <tr><td>Visits never billed, past the six-week limit</td><td class="n">€48,704</td><td class="n">€82,087</td><td class="n">€130,791</td></tr>
-    <tr><td>Parts fitted and not charged</td><td class="n">Not measured</td><td class="n">€72,210</td><td class="n">€72,210</td></tr>
-    <tr class="key"><td>Work done and not invoiced</td><td class="n">€48,704</td><td class="n">€154,297</td><td class="n">€203,001</td></tr>
-    <tr><td>Average days from visit to invoice</td><td class="n">2</td><td class="n">17</td><td class="n"></td></tr>
+    <tr><td>One euro in eight</td><td>Lyon leaves about €38,000 uninvoiced every 90 days.</td></tr>
+    <tr><td>No risk</td><td>If it does not work, you owe nothing.</td></tr>
+    <tr><td>No waiting</td><td>It is under the €10,000 limit, and nobody is hired or replaced.</td></tr>
   </table>
-  <p class="small">Paris shows that it can be done: it took 17.5 days on paper and takes 2 since its reports went digital.</p>
 
-  <h2>3. What you can do from the first Monday</h2>
+  <h2>What we both agree</h2>
   <table>
-    <tr><th style="width:48mm">Action</th><th>Where you stand on 1 December 2026</th></tr>
-    <tr><td><b>Invoice what is still in time</b></td><td>197 Lyon visits worth €37,640 can still be billed. Part of this is the normal delay.</td></tr>
-    <tr><td><b>Call the right customer first</b></td><td>€570,052 of visit invoices are overdue, VAT included. 42% were never chased.</td></tr>
-    <tr><td><b>Use the parts you own</b></td><td>29 of the 43 visits waiting for a part have it in a Brévane warehouse or van.</td></tr>
+    <tr><td>When</td><td>From 11 January to 10 April 2027. Brévane can stop at any time, at no cost.</td></tr>
+    <tr><td>Sitôt provides</td><td>The app for customers, office and 18 technicians, set up and with training.</td></tr>
+    <tr><td>Brévane provides</td><td>Its data, one contact person in Lyon and a report in Sitôt after each visit.</td></tr>
+    <tr><td>How we measure</td><td>Lyon work that Sitôt flags as not invoiced and Brévane then invoices.</td></tr>
+    <tr><td>Data</td><td>It belongs to Brévane. We delete it within 30 days of the end.</td></tr>
+    <tr><td>Afterwards</td><td>€39 per technician a month, only if you want to continue.</td></tr>
   </table>
-
-  <footer><span>Amounts exclude VAT unless stated. They are what should have been billed, not a promise of what will be paid. Calculated from Brévane’s own exports, 1 December 2025 to 30 November 2026.</span><span>Page 1 of 3</span></footer>
-</div>
-
-<div class="page tight">
-  <header><span class="brand">Sitôt<i></i></span><span>Commercial proposal · Ref. SIT-2026-01</span></header>
-
-  <h2>4. Price</h2>
-  <table>
-    <tr><th>Service</th><th>What is included</th><th class="n">Price, excl. VAT</th></tr>
-    <tr class="key"><td style="width:42mm">Pilot in Lyon, 90 days</td><td style="font-weight:400">18 technicians, the office and all Lyon customers. Setup, training and support.</td><td class="n">€4,900, once</td></tr>
-    <tr><td>After the pilot: Lyon</td><td>18 technicians at €39 a month each</td><td class="n">€702 a month</td></tr>
-    <tr><td>After the pilot: both sites</td><td>62 technicians at €39 a month each</td><td class="n">€2,418 a month</td></tr>
-  </table>
-  <p class="small">€39 is the licence price Brévane was quoted in 2025 for the Lyon app that was never deployed. Office staff and customers are free. Monthly, with 30 days’ notice.</p>
-
-  <h2>5. Expected return</h2>
-  <p>With both sites, Sitôt costs €29,016 a year. <b>Recovering one euro in seven of the work not invoiced today pays for it.</b></p>
-  <table style="margin-top:3mm">
-    <tr><th>If Brévane recovers</th><th class="n">Invoiced a year</th><th class="n">Cost of Sitôt</th><th class="n">Net gain a year</th><th class="n">Per euro spent</th></tr>
-    <tr><td>A quarter</td><td class="n">€50,750</td><td class="n">€29,016</td><td class="n">€21,734</td><td class="n">€1.75</td></tr>
-    <tr class="key"><td>Half</td><td class="n">€101,501</td><td class="n">€29,016</td><td class="n">€72,485</td><td class="n">€3.50</td></tr>
-    <tr><td>Three quarters</td><td class="n">€152,251</td><td class="n">€29,016</td><td class="n">€123,235</td><td class="n">€5.25</td></tr>
-  </table>
-  <p class="small">Illustrative scenarios on the €203,001 of section 2. The pilot will show which one is realistic.</p>
-
-  <h2>6. Calendar</h2>
-  <table>
-    <tr><th style="width:42mm">Date</th><th>Milestone</th></tr>
-    <tr><td>Before 11 January 2027</td><td>Personal access, permanent storage, EBP import test and one morning of training</td></tr>
-    <tr><td>11 January</td><td>Lyon starts</td></tr>
-    <tr><td>9 February and 11 March</td><td>Reviews on days 30 and 60: work flagged, invoiced and paid</td></tr>
-    <tr class="key"><td>10 April</td><td>End of the pilot. You decide with measured results</td></tr>
-    <tr><td>30 June</td><td>Deadline of the recovery plan, with those results in it</td></tr>
-  </table>
-
-  <h2>7. Why it fits Brévane now</h2>
-  <table>
-    <tr><td style="width:42mm;border-top:1px solid var(--ink)"><b>No hiring</b></td><td style="border-top:1px solid var(--ink)">It saves the team typing and calls. Nobody is replaced.</td></tr>
-    <tr><td><b>Within the court’s limits</b></td><td>The pilot stays under €10,000. Paris starts only with Maître Dorval’s approval.</td></tr>
-    <tr><td><b>Simple to use</b></td><td>The technician says in one sentence what was done, checks it and sends it.</td></tr>
-    <tr><td><b>Room to grow</b></td><td>Up to 1,475 return visits avoided a year, and leak checks to offer on 3,110 machines.</td></tr>
-  </table>
-
-  <footer><span>1,475 is an upper limit: it assumes that the three suggested parts are always loaded. Leak checks: machines without a contract or an up-to-date check, at sites already visited.</span><span>Page 2 of 3</span></footer>
-</div>
-
-<div class="page">
-  <header><span class="brand">Sitôt<i></i></span><span>Pilot agreement · Ref. SIT-2026-01 · Draft</span></header>
-
-  <h1 style="margin-top:7mm;font-size:20pt">Pilot agreement</h1>
-
-  <div class="parties">
-    <div><span>The Customer</span><b>Brévane Froid &amp; Cuisine SAS</b><br>Gennevilliers, France<br>Represented by Marion Kone, CEO</div>
-    <div><span>The Provider</span><b>Sitôt</b><br>Team WorkHardPartyHarder<br>Represented by Fabian and Pau</div>
-  </div>
-
-  <div class="articles">
-    <div><h3>Article 1. Purpose</h3>The Provider gives the Customer access to Sitôt, a web app that follows a breakdown from the request to the payment, for a pilot at the Lyon branch.</div>
-    <div><h3>Article 2. Term</h3>The pilot runs for 90 days, from 11 January to 10 April 2027. It does not renew on its own.</div>
-    <div><h3>Article 3. Services</h3>The Provider supplies the customer, office and technician screens, loaded with Lyon’s customers, machines, contracts and prices, and invoice files in EBP’s format. Before the start, it adds personal access and permanent storage, tests the EBP import and trains the team.</div>
-    <div><h3>Article 4. The Customer’s part</h3>The Customer provides the data exports, names one contact person in Lyon and asks its technicians to report each visit in Sitôt.</div>
-    <div><h3>Article 5. Goal and measurement</h3>The goal is met when the Customer has invoiced at least €4,900, excluding VAT, of Lyon work that Sitôt flagged as not invoiced. Sitôt lists each item with its source and its invoice. Both parties review the list on days 30, 60 and 90.</div>
-    <div><h3>Article 6. Price and payment</h3>The price is €4,900 excluding VAT. It is invoiced at the end of the pilot, only if the goal is met, and is due in 30 days. If the goal is not met, the Customer owes nothing.</div>
-    <div><h3>Article 7. Human control</h3>The office confirms each assignment and approves every doubtful invoice. A person reviews and sends every formal notice.</div>
-    <div><h3>Article 8. Data and confidentiality</h3>The data belongs to the Customer. The Provider uses it only for this service, keeps it confidential and processes it under the GDPR. The AI model receives the words of the request or report, the machine’s details and its parts list. The Customer can export its data at any time. The Provider deletes it within 30 days of the end.</div>
-    <div><h3>Article 9. After the pilot</h3>The Customer may continue at €39 excluding VAT per technician a month, month by month, with 30 days’ notice.</div>
-    <div><h3>Article 10. Safeguard proceedings</h3>The pilot involves no hiring and stays below the €10,000 limit. The Customer shares this agreement with the court-appointed administrator. Any extension to Paris requires her prior approval.</div>
-    <div><h3>Article 11. Early termination</h3>The Customer may end the pilot at any time, in writing and at no cost.</div>
-    <div><h3>Article 12. Governing law</h3>This agreement is governed by French law.</div>
-  </div>
 
   <div class="sign">
-    <div><b>For the Customer</b><br>Marion Kone, CEO<p>Date <i></i></p><p>Signature <i></i></p></div>
-    <div><b>For the Provider</b><br>Fabian and Pau<p>Date <i></i></p><p>Signature <i></i></p></div>
+    <div><b>For Brévane Froid &amp; Cuisine SAS</b><br>Marion Kone, CEO<p>Date and signature <i></i></p></div>
+    <div><b>For Sitôt</b><br>Fabian and Pau<p>Date and signature <i></i></p></div>
   </div>
 
-  <footer><span>Draft prepared for the Kaoly Hackathon. Brévane and its data are fictional. Before signing, a lawyer should review it and the Provider’s company details must be added.</span><span>Page 3 of 3</span></footer>
+  <footer>Prices and amounts exclude VAT. €203,000 is what should have been invoiced from 1 December 2025 to 30 November 2026, calculated from Brévane’s own exports; it is not a promise of what will be paid. The pilot’s price is due 30 days after it ends. Data is processed under the GDPR. Extending to Paris needs the court-appointed administrator’s approval. French law applies. Draft for the Kaoly Hackathon: Brévane and its data are fictional, and a lawyer should review it before anyone signs.</footer>
 </div>
 </html>

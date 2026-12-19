@@ -234,7 +234,7 @@ Brévane needs about €1M a year. This does not deliver all of it, and the line
 | Overdue visit invoices | €570k on 1 December | Cash, once | Chased from day one |
 | Kilometres | 29% fewer, estimated | Time and fuel | Straight-line estimate on one week |
 
-**Price and contract for the CEO:** [a three-page proposal](proposal/sitot-proposal.pdf). A 90-day pilot in Lyon for €4,900, paid at the end and only if it recovers at least that much unbilled work. Then €39 per technician a month, the licence price Brévane was quoted for Lyon: €702 a month for Lyon, €2,418 for both sites (€29,016 a year, one seventh of the €203k). It needs no hiring and no investment above €10k. The prices are our proposal.
+**Price and contract for the CEO:** [a one-page offer to sign](proposal/sitot-proposal.pdf). A 90-day pilot in Lyon for €4,900, paid at the end and only if it recovers at least that much unbilled work. Then €39 per technician a month, the licence price Brévane was quoted for Lyon: €702 a month for Lyon, €2,418 for both sites (€29,016 a year, one seventh of the €203k). It needs no hiring and no investment above €10k. The prices are our proposal.
 
 ## 6. Paris and Lyon
 
