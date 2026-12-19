@@ -309,6 +309,7 @@ function viewOffice() {
     ${liveDispatch.panel(o.dispatch)}
     ${scenarios.panel()}
     ${body}
+    <button class="pick to-learn" data-role="impact"><span class="grow"><strong>${T('D’où peut venir le million d’euros', 'Where the €1M a year can come from')}</strong><br><span class="faint">${T('Chaque levier, sa base dans les données et notre hypothèse', 'Each lever, its base in the data and our assumption')}</span></span><span aria-hidden="true">→</span></button>
     <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
     <section class="stack"><h2>${T('Journal', 'Activity log')}</h2><div class="log">${o.log.length ? o.log.slice(0, 8).map(logLine).join('') : T('Aucune action pour le moment.', 'No action yet.')}</div></section>
   </div>`;
@@ -643,7 +644,7 @@ function render(force) {
   const a = document.activeElement;
   if (!force && a && ['TEXTAREA', 'INPUT', 'SELECT'].includes(a.tagName)) return;
   chrome();
-  const html = S.role === 'learn' ? viewLearn() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
+  const html = S.role === 'learn' ? viewLearn() : S.role === 'impact' ? viewImpact() : S.role === 'office' ? viewOffice() : S.role === 'tech' ? viewTech() : viewCustomer();
   if (shown !== html) { document.getElementById('app').innerHTML = html; shown = html; }
   S.quiet = false; S.opened = null;
 }
@@ -651,6 +652,7 @@ async function refresh(force) {
   try {
     if (!S.meta) S.meta = await api('/api/meta');
     if (S.role === 'learn') await loadLearning();
+    else if (S.role === 'impact') await loadImpact();
     else if (S.role === 'office') S.office = await api('/api/office');
     else if (S.role === 'tech') {
       if (!S.techs.length) S.techs = await api('/api/technicians');
@@ -688,6 +690,7 @@ const fix = (d, change) => { const v = S.office.billed.find((r) => r.id === d.id
 
 const ACTIONS = {
   ...LEARN_ACTIONS,
+  ...IMPACT_ACTIONS,
   enter: (d) => { S.customer = d.ref; S.form = newForm(); },
   leave: () => { S.customer = null; S.mine = null; },
   machine: (d) => { S.form = { ...newForm(), machine: d.id, step: 2 }; S.opened = 2; },
