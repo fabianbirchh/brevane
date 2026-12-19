@@ -57,7 +57,14 @@ main { padding: 28px 20px 80px; }
 .stat.alert b { color: var(--red); }
 .two { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px; }
 .desk .wide { margin: 0; max-width: none; width: 100%; }
-.card.best { border-color: var(--ink); }
+.card.req { padding: 0; } .card.req.open { border-color: var(--ink); }
+.req-head { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 16px; text-align: left; padding: 16px 18px; background: none; border: 0; border-radius: var(--r); }
+.req-head .grow, .send .grow { flex: 1; min-width: 0; } .req-when { text-align: right; flex: none; font-size: 13px; }
+.req-body { display: grid; gap: 22px; padding: 18px; border-top: 1px solid var(--line); }
+.send { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); } .send .btn { flex: none; min-width: 116px; text-align: center; }
+.send + .link { margin-top: 10px; }
+.fold { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; text-align: left; background: none; border: 0; padding: 0; font-size: 14px; font-weight: 500; }
+.fold::before { content: "+"; width: 10px; } .fold[aria-expanded="true"]::before { content: "−"; } .fold .faint { font-weight: 400; }
 .time { min-width: 46px; }
 
 /* Surfaces */
