@@ -41,12 +41,13 @@ def billing_watch(today):
 
 
 # --- 2. the contract offer on the invoice
-def invoice_footer(visit, inv=None):
-    """French text for the bottom of an invoice without contract, or None when no contract would have helped."""
+def invoice_footer(visit, inv=None, on=None):
+    """French text for the bottom of an invoice without contract, or None when no contract would have helped.
+    The 12 months end on `on`, or on the day of the visit."""
     inv = inv or rules.invoice(visit)
     if inv["contract"]["plan"]:
         return None
-    offer = rules.contract_offer(inv["client"], inv["day"])
+    offer = rules.contract_offer(inv["client"], on or inv["day"])
     if not offer or not offer["best"]:
         return None
     b = offer["best"]

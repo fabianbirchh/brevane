@@ -404,7 +404,7 @@ function officeMoney(o) {
 function earnMoney(e, n0, euros) {
   if (!e) return '';
   const U = e.unbilled, O = e.offers, site = (s) => (s === 'PARIS' ? 'Paris' : 'Lyon');
-  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, `${d} days`)}</span>`;
+  const left = (d) => `<span class="tag ${d <= 7 ? 'now' : d <= 21 ? 'wait' : ''}">${T(`${d} j`, plural(d, 'day', 'days'))}</span>`;
   return `<section class="stack"><div><h2>${T('Visites faites, pas encore facturées', 'Visits done, not billed yet')}</h2>
       <p class="hint">${T(`${n0(U.count)} visites, ${euros(U.total)} HT, encore facturables : après ${U.limit} jours, une visite n’est jamais facturée. ${n0(U.late)} attendent depuis plus d’une semaine (${euros(U.late_total)}), ce n’est plus le délai normal. ${n0(U.soon)} sont perdues dans 7 jours (${euros(U.soon_total)}).`,
         `${n0(U.count)} visits, ${euros(U.total)} excl. VAT, can still be billed: after ${U.limit} days a visit is never billed. ${n0(U.late)} have waited over a week (${euros(U.late_total)}), longer than the normal delay. ${n0(U.soon)} are lost within 7 days (${euros(U.soon_total)}).`)}</p></div>

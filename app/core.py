@@ -359,7 +359,7 @@ def _earn():
             last[v["client"]] = v
     top = []
     for p in prospects[:8]:
-        footer = revenue.invoice_footer(last[p["client"]]) if p["client"] in last else None
+        footer = revenue.invoice_footer(last[p["client"]], on=B.TODAY) if p["client"] in last else None  # same 12 months as the row
         top.append(dict(customer=name(p["client"]), machines=p["machines"], breakdowns=p["breakdowns"], paid=p["paid_ht"], tier=p["best"]["tier"],
                         fee=p["best"]["fee"], total=p["best"]["total"], saving=p["best"]["saving"], footer=footer and footer["text"]))
     offers = dict(count=len(prospects), saving=round(sum(p["best"]["saving"] for p in prospects)), fees=round(sum(p["best"]["fee"] for p in prospects)),
