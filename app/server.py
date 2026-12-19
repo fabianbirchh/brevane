@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import core
+from app.scenarios import snapshot
 
 STATIC = Path(__file__).resolve().parent / "static"
 TYPES = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml"}
@@ -82,6 +83,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlparse(self.path)
+        if url.path == "/api/scenarios":
+            # The replay uses only the historical export. Never hold the live request lock here.
+            return self._send(200, snapshot())
         if url.path.startswith("/api/"):
             return self._api(lambda: get(url.path, parse_qs(url.query)))
         name = "index.html" if url.path == "/" else url.path.lstrip("/")

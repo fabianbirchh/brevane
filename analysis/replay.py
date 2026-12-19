@@ -57,7 +57,13 @@ POLICIES = {
 
 def alternatives(draft):
     """The same greedy allocation is the starting point for every policy."""
-    from copy import deepcopy
+    from copy import copy, deepcopy
     from app.balance import balance
 
-    return {name: balance(deepcopy(draft), original, policy) for name, policy in POLICIES.items()}
+    variants = {}
+    for name, policy in POLICIES.items():
+        # Share read-only addresses, equipment and stock, isolate all mutable bookings.
+        engine = copy(draft)
+        engine.booked = deepcopy(draft.booked)
+        variants[name] = balance(engine, original, policy)
+    return variants

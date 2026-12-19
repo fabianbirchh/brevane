@@ -68,7 +68,7 @@ def _day(d, original, w, site, day, staff):
         pickup = None
         if r.get("parts"):
             ref = r["parts"][0][0]
-            if d.van[tech].get(ref, 0) > 0:
+            if d.van.get(tech, {}).get(ref, 0) > 0:
                 penalty -= w["van"]
             elif tech in underway and r.get("status") == "en_attente_piece" and d.stock[site].get(ref, 0) > 0:
                 pickup = ref
@@ -87,7 +87,7 @@ def _day(d, original, w, site, day, staff):
             if req.get("status") == "en_attente_piece" and req.get("parts"):
                 ref = req["parts"][0][0]
                 claimed[ref] += 1
-                if 0 < d.van[tech].get(ref, 0) < claimed[ref]:
+                if 0 < d.van.get(tech, {}).get(ref, 0) < claimed[ref]:
                     penalty += w["van"]
                     if tech in underway and d.stock[site].get(ref, 0):
                         pickup = ref

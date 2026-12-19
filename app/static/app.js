@@ -213,6 +213,7 @@ function viewOffice() {
       ${stat(`${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), T('voir plus bas où les prendre', 'see below where to take them'))}
       ${stat(o.counts.owed, T('factures à encaisser', 'invoices to collect'), o.counts.owed ? money(o.counts.owed_total) : T('depuis le début de la démo', 'since the demo started'))}
     </div>
+    ${scenarios.panel()}
     <div class="wide">
     <div class="stack-l">
       <section class="stack"><div><h2>${T('Demandes à planifier', 'Requests to schedule')}</h2><p class="hint">${T('Les plus urgentes d’abord.', 'Most urgent first.')}</p></div>
@@ -380,6 +381,10 @@ document.addEventListener('click', async (e) => {
   if (lang) { S.lang = lang.dataset.lang; localStorage.setItem('lang', S.lang); return render(true); }
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
+  if (Object.hasOwn(scenarios.actions, el.dataset.act)) {
+    await scenarios.actions[el.dataset.act](el.dataset);
+    return render(true);
+  }
   await ACTIONS[el.dataset.act](el.dataset);
   refresh(true);
 });

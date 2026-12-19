@@ -14,12 +14,12 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "analysis"))
+sys.path.insert(0, str(ROOT))
 
-import brevane as B  # noqa: E402
-from dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
-from parts import PartsModel  # noqa: E402
-from symptoms import SymptomClassifier  # noqa: E402
+from analysis import brevane as B  # noqa: E402
+from app.dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
+from app.parts import PartsModel  # noqa: E402
+from app.symptoms import SymptomClassifier  # noqa: E402
 
 NOW = datetime(2026, 12, 1, 9, 30)  # when interventions_planifiees.csv was exported
 DAYS = [date(2026, 12, d) for d in range(1, 6)]
