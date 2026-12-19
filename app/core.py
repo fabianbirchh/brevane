@@ -447,8 +447,16 @@ def reserve(req, on=True):
     """The office sets aside, for one scheduled visit, the unit the awaited parts list shows. It can be undone until the technician loads it."""
     if req["status"] != "assigned" or not req["waiting"]:
         raise ValueError("only a scheduled visit waiting for a part can have one reserved")
-    if on and req.get("hold"):
-        raise ValueError("the live dispatch already holds a unit for this visit")
+    if req.get("hold"):
+        # The live dispatch (app/live.py) set a unit aside when it assigned the visit. Reserving makes it firm: the unit
+        # leaves the stock and the hold goes, so it is counted once. Undo lets it go back to the dispatcher.
+        hold, req["hold"] = req["hold"], None
+        if on:
+            source = (hold["ref"], hold["owner"])
+            _restock(source, -1)
+            req["reserved"] = source
+        _note("office", "reserved" if on else "released", req, part=req["need"], tech=dispatcher.techs[req["tech"]]["name"])
+        return
     if bool(on) == bool(req["reserved"]):
         return  # retry of the same click
     if on:
