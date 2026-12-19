@@ -617,7 +617,7 @@ def confirm(req, works):
     else:
         for v in req["visits"]:  # the repair did not work: take back what it taught, and teach nothing if its invoice is approved later
             v["failed"] = True
-            if v["learned"]:
+            if v["learned"] is not None:
                 v["forgotten"], v["learned"] = _learn(req, v["kind"], v["used"][0]["ref"] if v["used"] else None, forget=True), None
         req.update(status="received", kind="revisite", tech=None, day=None, slot=None, days=[], slots=[],
                    need=None, waiting=False, loaded=[])
