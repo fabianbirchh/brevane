@@ -24,6 +24,8 @@ import brevane as B  # noqa: E402
 from parts import PartsModel  # noqa: E402
 from symptoms import SymptomClassifier  # noqa: E402
 
+WARM_UP = 6           # months before the trust levels start to count: until then every case is new
+LEVELS = ("high", "medium", "low")
 STOPS = (1, 3, 12)  # months of learning after which each comparison model stops
 PARIS, LYON = "interventions/interventions_idf.csv", "interventions/interventions_lyon.csv"
 Case = namedtuple("Case", "month id source text kind brand code part stalled")
@@ -64,7 +66,7 @@ class Learner:
         self._forget()
 
     def _forget(self):
-        self._codes, self._answers = {}, {}
+        self._codes, self._answers, self._levels = {}, {}, {}
 
     def code(self, text, kind):
         if (text, kind) not in self._codes:
@@ -80,6 +82,12 @@ class Learner:
     def right(self, c):
         return any(ref == c.part for ref, _ in self.answer(c))
 
+    def level(self, c):
+        key = (self.code(c.text, c.kind), c.kind, c.brand)
+        if key not in self._levels:
+            self._levels[key] = self.parts.trust(*key)[0]
+        return self._levels[key]
+
     def learn(self, batch):
         for c in batch:
             if c.code:
@@ -87,7 +95,7 @@ class Learner:
         self._forget()
         for c in batch:
             self.parts.learn(c.code or self.code(c.text, c.kind), c.kind, c.brand, c.part)
-        self._answers = {}
+        self._answers, self._levels = {}, {}
 
 
 def _example(c, learner, stopped):
@@ -108,7 +116,11 @@ def replay():
         kept = [c for c in exam if learner.right(c) and not stopped[3].right(c)]  # right only because it kept learning
         found = kept + [c for c in exam if learner.right(c) and stopped[3].right(c)]
         missed = [c for c in exam if not learner.right(c)]
-        result = dict(month=month, before=learned, exam=len(exam), right=sum(map(learner.right, exam)),
+        trust = {level: [0, 0] for level in LEVELS}  # right answers and exams at each level of trust
+        for c in exam if i >= WARM_UP else ():
+            trust[learner.level(c)][0] += learner.right(c)
+            trust[learner.level(c)][1] += 1
+        result = dict(month=month, trust=trust, before=learned, exam=len(exam), right=sum(map(learner.right, exam)),
                       stopped={k: sum(map(s.right, exam)) for k, s in stopped.items()},
                       examples=[_example(c, learner, stopped[3]) for c in found[:2] + missed[:1]])
         learner.learn(batch)
@@ -117,6 +129,21 @@ def replay():
                 s.learn(batch)
         learned += len(batch)
         months.append(dict(result, learned=len(batch), after=learned))
+
+
+def record(level, rows=None):
+    """Right answers and exams at this level of trust, over the months given or all of them."""
+    rows = months if rows is None else rows
+    return sum(m["trust"][level][0] for m in rows), sum(m["trust"][level][1] for m in rows)
+
+
+def reliability(model, symptom, kind, brand):
+    """The level of trust of one suggestion and how often that level was right in the exams. None until the replay ends."""
+    if not symptom or not state["total"] or len(months) < state["total"]:
+        return None
+    level, cases = model.trust(symptom, kind, brand)
+    right, exams = record(level)
+    return dict(level=level, cases=cases, right=right, exams=exams)
 
 
 def start():
@@ -134,7 +161,9 @@ def view(requests):
     live = [dict(id=r["id"], site=r["site"], kind=B.machines[r["machine"]]["type"], brand=B.machines[r["machine"]]["marque"], code=r["code"],
                  part=v["used"][0]["ref"] if v["used"] else None, learned=v["learned"])
             for r in requests.values() for v in r["visits"] if v["learned"]]
-    return dict(months=list(months), live=live, **state)
+    done = list(months)
+    trust = [dict(level=level, before=record(level, done[:-6]), last=record(level, done[-6:])) for level in LEVELS]
+    return dict(months=done, live=live, trust=trust, **state)
 
 
 if __name__ == "__main__":
@@ -148,4 +177,7 @@ if __name__ == "__main__":
     last = months[-6:]
     total = sum(m["exam"] for m in last)
     print(f"Last six months, {total:,} visits: keeps learning {100 * sum(m['right'] for m in last) / total:.1f}%", *[f"| stopped at {k}: {100 * sum(m['stopped'][k] for m in last) / total:.1f}%" for k in STOPS])
+    for level in LEVELS:
+        (a, b), (c, d) = record(level, months[:-6]), record(level, last)
+        print(f"Trust {level:6}: {100 * a / b:.1f}% of {b:,} before | {100 * c / d:.1f}% of {d:,} in the last six months")
     print(f"{time.time() - t:.1f} s, peak memory {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 2**20:.0f} MB on macOS")

@@ -204,6 +204,7 @@ The office can open a replay of the 24 months (`app/learning.py`, screen `#learn
 | Can the missing part be predicted? | It was in our top 3 in **71%** of 1,898 stalled breakdowns the model had not seen. A fixed kit per brand gets 38% |
 | Does it work in both sites? | 71% Paris, 73% Lyon |
 | Does it improve with history? | 58% with one month of history, 71% with eighteen |
+| Does it know when it may be wrong? | Yes, in three levels. From June to November, high reliability found the part 76% of the time, medium 68%, low 65% (only 109 visits) |
 | Is the predicted part available? | Only half the time in the site's own warehouse. That is why we also search vans and the other site |
 | Are parts stuck elsewhere in the company? | 29 of the 43 visits waiting for a part on 1-5 December |
 | Does our invoice match theirs? | 98% Paris, 90% Lyon |
