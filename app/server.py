@@ -208,4 +208,5 @@ if __name__ == "__main__":
     state.restore()
     port = int(os.environ.get("PORT", 8000))
     print(f"Ready on port {port}: {len(core.requests)} scheduled visits, models trained on {core.TRAINED_ON:,} breakdowns", flush=True)
+    ThreadingHTTPServer.request_queue_size = 128  # Python allows 5 waiting connections: a few people opening the app at once got a blank page
     ThreadingHTTPServer((os.environ.get("SITOT_HOST", "0.0.0.0"), port), Handler).serve_forever()
