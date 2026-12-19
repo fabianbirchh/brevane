@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from analysis import brevane as B  # noqa: E402
+import learning  # noqa: E402
 from app import revenue, rules  # noqa: E402
 from dispatch import SLOTS, Dispatcher, deadline  # noqa: E402
 from parts import PartsModel  # noqa: E402
@@ -168,6 +169,14 @@ def no_part_share(req):
     return round(max(0.0, 1 - sum(p for _, p in parts_model.suggest(req["code"], m["type"], m["marque"], 999))), 3)
 
 
+def reliability(req):
+    """How often suggestions like these were right in the exams of app/learning.py. None when it does not apply."""
+    m = B.machines.get(req["machine"])
+    if req["need"] or not m or req["kind"] != "depannage":
+        return None
+    return learning.reliability(parts_model, req["code"], m["type"], m["marque"])
+
+
 # --- Invoice
 def invoice(site, kind, plan, minutes, used):
     """Lines of one visit under the contract and the price list, each with the price it would have without a contract."""
@@ -232,7 +241,7 @@ def view(req, full=False):
         machine=dict(id=req["machine"], type=m.get("type", ""), brand=m.get("marque", ""), model=m.get("modele", ""), where=m.get("localisation", "")),
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
-        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
+        deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), reliability=reliability(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
         parts=[dict(ref=ref, name=part_name(ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)

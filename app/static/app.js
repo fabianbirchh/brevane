@@ -139,7 +139,7 @@ function parts(r, take) {
       <div class="between"><div><div>${h(partName(p.name))}</div><div class="faint">${place(spot(r, p))} <span class="ref">${h(p.ref)}</span></div></div>${button}</div></div>`;
   }).join('');
   const none = r.no_part == null ? '' : `<p class="hint">${T(`Sur les pannes semblables déjà réparées, ${pct(r.no_part)} n'ont demandé aucune pièce.`, `Of similar breakdowns already repaired, ${pct(r.no_part)} needed no part at all.`)}</p>`;
-  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${none}<div class="parts">${rows}</div></div>`;
+  return `<div><h3>${r.need ? T('Pièce à apporter', 'Part to bring') : T('Pièces les plus probables', 'Most likely parts')}</h3>${trustLine(r.reliability)}${none}<div class="parts">${rows}</div></div>`;
 }
 function invoiceTable(v, plan) {
   const free = (l) => !(l.amount > 0 || l.list === 0);

@@ -35,3 +35,15 @@ class PartsModel:
                 p = (self.used[level][keys[level]][part] + self.strength * p) / (self.seen[level][keys[level]] + self.strength)
             scored.append((part, p))
         return sorted(scored, key=lambda x: (-x[1], x[0]))[:top]
+
+    def trust(self, symptom, kind, brand):
+        """How far to trust the three suggestions: (level, similar past breakdowns that needed a part).
+
+        The share of the odds that the top 3 hold, lowered when few similar cases are known. On its own this number is
+        too optimistic, so it only sorts breakdowns into levels; what each level is worth is measured in app/learning.py.
+        The two cuts are the quarters of the exams of June 2025 to May 2026.
+        """
+        odds = [p for _, p in self.suggest(symptom, kind, brand, 999)]
+        cases = sum(self.used[0][(symptom, kind, brand)].values())
+        score = sum(odds[:3]) / sum(odds) * cases / (cases + 5) if odds else 0
+        return "high" if score >= 0.67 else "medium" if score >= 0.46 else "low", cases

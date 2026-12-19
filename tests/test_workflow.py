@@ -297,3 +297,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(chosen["van"], ["CONTA-UNI-149"])
         self.assertEqual(chosen["refs"][0], "CONTA-UNI-149")
         self.assertEqual(sorted(chosen["refs"]), sorted(refs))
+
+    def test_reliability_is_the_measured_record(self):
+        if not core.learning.months:
+            core.learning.replay()
+        rates = []
+        for level in core.learning.LEVELS:
+            right, exams = core.learning.record(level)
+            self.assertGreater(exams, 100)
+            rates.append(right / exams)
+        self.assertEqual(rates, sorted(rates, reverse=True))  # more trust, more right answers
+        req = self.request()
+        shown = core.view(req)["reliability"]
+        self.assertEqual((shown["right"], shown["exams"]), core.learning.record(shown["level"]))
+        req["need"] = "COMP-POL-100"  # a return visit already knows its part
+        self.assertIsNone(core.view(req)["reliability"])

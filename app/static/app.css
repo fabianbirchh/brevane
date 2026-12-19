@@ -243,3 +243,4 @@ a { color: inherit; }
 details summary { cursor: pointer; font-size: 14px; color: var(--soft); } details[open] summary { margin-bottom: 10px; }
 .to-learn { display: flex; } .to-learn .grow { flex: 1; min-width: 0; }
 @media (max-width: 860px) { .loop { grid-template-columns: repeat(2, 1fr); } }
+.trust { margin-top: 8px; display: grid; gap: 4px; justify-items: start; }
