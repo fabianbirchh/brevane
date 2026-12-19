@@ -149,6 +149,7 @@ function invoiceTable(v, plan) {
   return `<table class="invoice">${v.invoice.lines.map((l) => `<tr><td>${name(l)}</td><td>${price(l)}</td></tr>`).join('')}
     <tr class="total"><td>${T('Total hors taxes', 'Total excluding VAT')}</td><td>${money(v.invoice.total)}</td></tr></table>`;
 }
+const heardAs = (words) => partName((words || '').trim());  // a catalogue name reads in the screen's language; the technician's own words stay as said
 const nameOf = (ref) => (S.meta.catalogue.find((p) => p.ref === ref) || {}).name || ref;
 const partLabel = (ref) => `${h(partName(nameOf(ref)))} <small>${h(ref)}</small>`;
 const total = (r) => r.visits.reduce((a, v) => a + v.invoice.total, 0);
@@ -361,7 +362,7 @@ function reviewVisit(r, v, i) {
   const chip = (ref, label) => `<button class="chip" aria-pressed="${used.includes(ref)}" data-act="fixpart" ${at} data-ref="${h(ref)}">${label}</button>`;
   return `<div class="review stack"><p class="where wait">${T('À vérifier avant envoi.', 'To check before sending.')} ${v.invoice.doubts.map((d) => why[d] || h(d)).join(' ')}</p>
     ${v.text ? `<p class="quote">« ${h(v.text)} »</p>` : ''}
-    ${v.missing.map((n) => `<div><p class="hint">${T(`Quelle référence pour « ${h(n.words)} » ?`, `Which reference for “${h(n.words)}”?`)}</p><div class="chips">${n.refs.map((ref) => chip(ref, h(ref))).join('')}</div></div>`).join('')}
+    ${v.missing.map((n) => `<div><p class="hint">${T(`Quelle référence pour « ${h(heardAs(n.words))} » ?`, `Which reference for “${h(heardAs(n.words))}”?`)}</p><div class="chips">${n.refs.map((ref) => chip(ref, h(ref))).join('')}</div></div>`).join('')}
     ${v.outcome === 'resolu' ? `<div class="chips">${used.map((ref) => chip(ref, partLabel(ref))).join('')}</div><select class="fixother" ${at} aria-label="${T('Ajouter une pièce', 'Add a part')}"><option value="">${T('Ajouter une pièce du catalogue', 'Add a part from the catalogue')}</option>${S.meta.catalogue.map((p) => `<option value="${p.ref}">${h(partName(p.name))}, ${p.ref}</option>`).join('')}</select>` : ''}
     <div class="stepper small"><button data-act="fixtime" ${at} data-by="-15" aria-label="-15">−</button><strong class="num">${v.minutes} min</strong><button data-act="fixtime" ${at} data-by="15" aria-label="+15">+</button></div></div>`;
 }
@@ -538,9 +539,13 @@ function closingForm(r) {
   const choose = (f.read && f.read.ok && f.read.choose) || [], asked = choose.flatMap((c) => c.refs);
   const options = [...new Set([...r.parts.map((p) => p.ref), ...r.loaded, ...f.parts])].filter((ref) => !asked.includes(ref));
   const chip = (ref, label) => `<button class="chip" aria-pressed="${f.parts.includes(ref)}" data-act="used" data-ref="${ref}">${label}${f.parts.includes(ref) && f.qty[ref] && f.qty[ref] !== 1 ? ` × ${f.qty[ref]}` : ''}</button>`;
+  // Which of the references that fit is the likely one: what is in the van first, then what the parts model expects.
+  const hint = (c, ref) => { const p = r.parts.find((x) => x.ref === ref);
+    const why = [(c.van || []).includes(ref) && T('dans votre camion', 'in your van'), p && T(`probable à ${pct(p.p)}`, `${pct(p.p)} likely`)].filter(Boolean);
+    return why.length ? `<small>${why.join(', ')}</small>` : ''; };
   const unclear = choose.filter((c) => !c.refs.some((ref) => f.parts.includes(ref)));
-  const ask = (c) => `<div class="ask ${unclear.includes(c) ? '' : 'ok'}"><p><strong>${T(`Quelle référence pour « ${h(c.words)} » ?`, `Which reference for “${h(c.words)}”?`)}</strong></p>
-      ${c.refs.length ? `<p class="hint">${h(partName(nameOf(c.refs[0])).replace(/\s*\d*$/, ''))}. ${T('Vérifiez la référence sur la pièce.', 'Check the reference on the part.')}</p><div class="chips">${c.refs.map((ref) => chip(ref, h(ref))).join('')}</div>` : `<p class="hint">${T('Rien de tel au catalogue pour cette machine. Cherchez-la dans la liste.', 'Nothing like it in the catalogue for this machine. Look for it in the list.')}</p>`}</div>`;
+  const ask = (c) => `<div class="ask ${unclear.includes(c) ? '' : 'ok'}"><p><strong>${T(`Quelle référence pour « ${h(heardAs(c.words))} » ?`, `Which reference for “${h(heardAs(c.words))}”?`)}</strong></p>
+      ${c.refs.length ? `<p class="hint">${h(partName(nameOf(c.refs[0])).replace(/\s*\d*$/, ''))}. ${T('Vérifiez la référence sur la pièce.', 'Check the reference on the part.')}</p><div class="chips">${c.refs.map((ref) => chip(ref, h(ref) + hint(c, ref))).join('')}</div>` : `<p class="hint">${T('Rien de tel au catalogue pour cette machine. Cherchez-la dans la liste.', 'Nothing like it in the catalogue for this machine. Look for it in the list.')}</p>`}</div>`;
   return `<div class="stack">${dictation(r)}${step(1, T('Comment ça s’est passé ?', 'How did it go?'))}<div class="chips">
       <button class="chip" aria-pressed="${f.outcome === 'resolu'}" data-act="outcome" data-o="resolu">${T('Réparé', 'Fixed')}</button>
       <button class="chip" aria-pressed="${missing}" data-act="outcome" data-o="piece_a_commander">${T('Il manque une pièce', 'A part is missing')}</button>

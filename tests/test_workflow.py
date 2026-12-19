@@ -276,3 +276,24 @@ class WorkflowTests(unittest.TestCase):
                 core.close(req, outcome, [(used, 1)], 60)
                 self.assertIsNone(req["reserved"])
                 self.assertEqual(core.warehouse[ref]["PARIS"], left)
+
+    def test_every_part_has_its_own_name(self):
+        names = [core.part_name(ref) for ref in core.B.catalogue]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertEqual(core.part_name("CONTA-UNI-163"), "Contacteur / relais 163")
+        self.assertEqual({p["name"] for p in core.meta()["catalogue"]}, set(names))
+
+    def test_references_to_choose_start_with_the_van(self):
+        import report
+        refs = {ref: core.B.catalogue[ref]["libelle"] for ref in core.B.catalogue if ref.startswith("CONTA-UNI-")}
+        answer = dict(outcome="resolu", minutes=50, parts=[dict(ref="CONTA-UNI-100", qty=1)], unsure=[])
+        result = report._check(answer, "contacteur changé", refs, core.B.catalogue, [])
+        self.assertEqual(result["choose"][0]["words"], "Contacteur / relais")
+        req = self.request()
+        core.assign(req, *self.choice(req))
+        with patch.object(core.dispatcher, "van", defaultdict(dict, {req["tech"]: {"CONTA-UNI-149": 1}})):
+            core.heard(req, result)
+        chosen = result["choose"][0]
+        self.assertEqual(chosen["van"], ["CONTA-UNI-149"])
+        self.assertEqual(chosen["refs"][0], "CONTA-UNI-149")
+        self.assertEqual(sorted(chosen["refs"]), sorted(refs))

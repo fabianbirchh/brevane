@@ -91,6 +91,12 @@ _seed()
 
 
 # --- Parts
+def part_name(ref):
+    """The catalogue name of a part. Brandless parts share one name across references: theirs gets the number of the reference, as branded names have."""
+    name = B.catalogue.get(ref, {}).get("libelle", ref).strip()
+    return name if name[-1:].isdigit() or ref not in B.catalogue else f"{name} {ref.rsplit('-', 1)[-1]}"
+
+
 def _locations(ref, site, tech, taken):
     """Yield the display group and the physical source of its next unit, nearest first."""
     other = "LYON" if site == "PARIS" else "PARIS"
@@ -176,7 +182,7 @@ def invoice(site, kind, plan, minutes, used):
         lines.append(dict(what="labour", hours=hours, rate=hourly, list=hours * hourly, amount=0 if plan else hours * hourly, again=bool(plan)))
     for ref, qty in used:
         price = (B.number(B.catalogue[ref]["prix_vente_ht"]) if ref in B.catalogue else 0) * qty
-        lines.append(dict(what="part", ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), qty=qty, list=price, amount=0 if plan == "Premium" else price))
+        lines.append(dict(what="part", ref=ref, name=part_name(ref), qty=qty, list=price, amount=0 if plan == "Premium" else price))
     total = round(sum(x["amount"] for x in lines), 2)
     check = B.amount_due(dict(site=site, type=kind, plan=plan, status="terminee", minutes=minutes, parts=used))
     doubts = []
@@ -227,7 +233,7 @@ def view(req, full=False):
         tech=tech and dict(id=tech["id"], name=tech["name"], level=tech["level"]), day=req["day"] and req["day"].isoformat(), slot=req["slot"],
         eta=req["eta"] and req["eta"].isoformat(), need=req["need"], waiting=req["waiting"], note=req["note"], source=req["source"],
         deadline=limit.isoformat(), promise=promise, no_part=no_part_share(req), works=req["works"], visits=req["visits"], loaded=req["loaded"], reserved=held(req),
-        parts=[dict(ref=ref, name=B.catalogue.get(ref, {}).get("libelle", ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
+        parts=[dict(ref=ref, name=part_name(ref), p=round(p, 3), where=where(ref, req["site"], req["tech"])) for ref, p in likely_parts(req)])
     if full and req["status"] in ("received", "waiting_part"):
         out["proposals"] = proposals(req)
     return out
@@ -457,6 +463,10 @@ def _learn(req, kind, part):
 
 def heard(req, result):
     """Keep which parts the technician's words name, so that close() can tell when one of them is not billed."""
+    van = dispatcher.van.get(req["tech"], {})
+    for c in result["choose"]:  # the references the technician carries come first: one of them is most likely the part fitted
+        c["van"] = [ref for ref in c["refs"] if van.get(ref, 0) > 0 or ref in req["loaded"]]
+        c["refs"].sort(key=lambda ref: ref not in c["van"])
     req["named"] = [dict(words=p["name"], refs=[r for r in B.catalogue if r.split("-")[0] == p["ref"].split("-")[0]], pick=p["ref"]) for p in result["parts"]]
     req["named"] += [dict(c, pick=None) for c in result["choose"]]
 
@@ -564,4 +574,4 @@ def paid(req):
 def meta():
     return dict(now=NOW.isoformat(), days=[d.isoformat() for d in DAYS], slots=SLOTS, usual_trip=USUAL_TRIP_MIN, trained_on=TRAINED_ON,
                 scheduled=sum(r["source"] != "app" for r in requests.values()),
-                catalogue=[dict(ref=ref, name=r["libelle"]) for ref, r in B.catalogue.items()])
+                catalogue=[dict(ref=ref, name=part_name(ref)) for ref in B.catalogue])
