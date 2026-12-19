@@ -70,7 +70,7 @@ Each commit names the model that helped write it.
 ### What AI does inside the app
 
 ```mermaid
-flowchart LR
+flowchart TD
   C(["Customer<br>reports a breakdown"]) --> S["Code: likely fault and parts,<br>learned from past visits"]
   S --> D["Code: who can go,<br>by distance, part and workload"]
   D --> O(["Office<br>confirms who goes"])
