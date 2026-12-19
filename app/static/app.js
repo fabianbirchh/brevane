@@ -304,7 +304,7 @@ function viewOffice() {
       ${stat('plan', o.queue.length, T('demandes à planifier', 'requests to schedule'), urgent ? plural(urgent, T('urgente', 'urgent'), T('urgentes', 'urgent')) : o.queue.length ? T('aucune urgente', 'none urgent') : T('rien n’attend', 'nothing is waiting'), o.queue.length)}
       ${stat('visits', o.counts.today, T('visites aujourd’hui', 'visits today'), `${o.counts.out} ${T('en route ou sur place', 'on the way or on site')}`)}
       ${stat('parts', `${found.length} / ${o.stuck.length}`, T('pièces attendues déjà chez nous', 'awaited parts already in the company'), held ? plural(held, T('réservée', 'reserved'), T('réservées', 'reserved')) : T('où les prendre', 'where to take them'))}
-      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
+      ${stat('money', (o.late.count + o.counts.owed).toLocaleString(locale()), T('factures à encaisser', 'invoices to collect'), o.counts.review ? plural(o.counts.review, T('à vérifier avant envoi', 'to check before sending'), T('à vérifier avant envoi', 'to check before sending')) : o.counts.owed ? `${plural(o.counts.owed, T('nouvelle', 'new'), T('nouvelles', 'new'))}, ${o.late.count.toLocaleString(locale())} ${T('en retard', 'overdue')} (${money0(o.late.total)})` : `${money0(o.late.total)} ${T('en retard', 'overdue')}`, o.counts.review)}
     </div>
     ${body}
     <button class="pick to-learn" data-role="learn"><span class="grow"><strong>${T('Ce que les visites ont appris à l’application', 'What the visits have taught the app')}</strong><br><span class="faint">${T('24 mois rejoués, mois par mois', '24 months replayed, month by month')}</span></span><span aria-hidden="true">→</span></button>
@@ -379,11 +379,12 @@ function officeMoney(o) {
     const v = bill(r), review = v.invoice.status === 'to_review';
     const state = r.status === 'paid' ? ['ok', T('Payée', 'Paid')] : r.status === 'invoiced' ? ['wait', T('À encaisser avant le ', 'To collect by ') + dayName(v.invoice.due)]
       : r.status === 'to_review' ? ['now', T('À valider', 'To approve')] : r.status === 'done' ? ['', T('Le client doit confirmer que ça marche', 'Customer to confirm it works')] : ['', T('Retour à faire', 'Return visit to come')];
+    const action = review ? `<button class="btn small" data-act="approve" data-id="${r.id}">${T('Valider', 'Approve')}</button>` : r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : '';
     return `<article class="card stack"${fresh(r)}><div class="between"><h3>${h(r.customer.name)}</h3><span class="tag ${state[0]}">${state[1]}</span></div>
       ${invoiceTable(v, r.plan)}
       ${review ? r.visits.map((x, i) => (x.invoice.status === 'to_review' ? reviewVisit(r, x, i) : '')).join('') : ''}
-      <div class="between"><span class="faint">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</span>
-        ${review ? `<button class="btn small" data-act="approve" data-id="${r.id}">${T('Valider', 'Approve')}</button>` : r.status === 'invoiced' ? `<button class="btn ghost small" data-act="paid" data-id="${r.id}">${T('Marquer payée', 'Mark as paid')}</button>` : ''}</div></article>`;
+      <p class="faint source">${T('Calculée avec ', 'Calculated from ')}${h(v.invoice.source)}</p>
+      ${action ? `<div>${action}</div>` : ''}</article>`;
   };
   const L = o.late;
   const file = (site, label) => o.export[site] ? `<a class="btn ghost small" href="/api/export/${site.toLowerCase()}" download>${label} (${plural(o.export[site], T('facture', 'invoice'), T('factures', 'invoices'))})</a>` : '';
