@@ -484,6 +484,32 @@ function visitCard(r) {
     ${r.kind !== 'preventive' && !(S.closing && S.closing.id === r.id) ? parts(r, r.status === 'assigned') : ''}
     ${act}</article>`;
 }
+// Voice: the browser turns speech into text and the report is read as soon as the technician stops talking.
+// Browsers without speech recognition keep the text box, which does the same job.
+const Speech = () => window.SpeechRecognition || window.webkitSpeechRecognition;
+let mic = null;
+function listen(id) {
+  const f = S.closing, before = f.text.trim(), rec = mic = new (Speech())();
+  rec.lang = 'fr-FR';  // Brévane's technicians speak French, whatever the language of the screen
+  rec.interimResults = true;
+  f.listening = true; f.unheard = null; f.read = null;
+  rec.onresult = (e) => {
+    if (S.closing !== f) return rec.abort();
+    f.text = [before, ...Array.from(e.results, (x) => x[0].transcript.trim())].filter(Boolean).join(' ').slice(0, 800);
+    const box = document.getElementById('said');
+    if (box) { box.value = f.text; box.scrollTop = box.scrollHeight; }
+  };
+  rec.onerror = (e) => { f.unheard = e.error; };
+  rec.onend = async () => {
+    if (mic === rec) mic = null;
+    f.listening = false;
+    if (S.closing !== f || S.role !== 'tech') return;
+    if (f.text.trim() === before) { f.unheard = f.unheard || 'no-speech'; return render(true); }
+    f.unheard = null; progress(true);
+    try { await ACTIONS.read({ id }); await refresh(true); } finally { progress(false); }
+  };
+  try { rec.start(); } catch (e) { mic = null; f.listening = false; f.unheard = 'failed'; }
+}
 // The AI model fills in the form from one sentence. The technician still checks it and sends it.
 function dictation(r) {
   const f = S.closing, x = f.read;
@@ -498,9 +524,12 @@ function dictation(r) {
     part_in_text_not_read: T(`${h(d.value)} est dans votre texte mais n’est pas sélectionnée.`, `${h(d.value)} is in your text but not selected.`),
   }[d.code] || h(d.value));
   const checks = x && x.ok ? x.doubts.map(doubt) : [];
+  const unheard = { 'not-allowed': T('Le micro est bloqué. Autorisez-le dans le navigateur ou écrivez.', 'The microphone is blocked. Allow it in the browser, or type.'), 'no-speech': T('Je n’ai rien entendu. Réessayez ou écrivez.', 'I did not hear anything. Try again, or type.') };
   return `<div class="stack"><h3>${T('Racontez la visite', 'Describe the visit')}</h3>
-    <textarea id="said" maxlength="800" placeholder="${T('Ex. : compresseur changé, 1 h 15 sur place, ça marche', 'E.g. compressor replaced, 1 h 15 on site, works again')}">${h(f.text)}</textarea>
-    <button class="btn ghost" data-act="read" data-id="${r.id}" ${f.reading ? 'disabled' : ''}>${f.reading ? T('Lecture en cours…', 'Reading…') : T('Remplir le rapport', 'Fill in the report')}</button>
+    ${Speech() ? `<button class="btn big ${f.listening ? 'red' : ''}" data-act="dictate" data-id="${r.id}" ${f.reading ? 'disabled' : ''}>${f.listening ? T('J’écoute… Touchez pour finir', 'Listening… Tap to finish') : T('Dicter', 'Dictate in French')}</button>` : ''}
+    ${f.unheard ? `<p class="soft" role="status">${unheard[f.unheard] || T('La dictée ne marche pas ici. Écrivez dans la case.', 'Dictation does not work here. Type in the box.')}</p>` : ''}
+    <textarea id="said" maxlength="800" ${f.listening ? 'readonly' : ''} placeholder="${T('Ex. : compresseur changé, 1 h 15 sur place, ça marche', 'E.g. compressor replaced, 1 h 15 on site, works again')}">${h(f.text)}</textarea>
+    <button class="btn ghost" data-act="read" data-id="${r.id}" ${f.reading || f.listening ? 'disabled' : ''}>${f.reading ? T('Lecture en cours…', 'Reading…') : T('Remplir le rapport', 'Fill in the report')}</button>
     ${x ? `<div role="status">${x.ok ? `<p class="soft">${T('Rempli par l’IA. Vérifiez avant d’envoyer.', 'Filled in by AI. Check it before sending.')}</p>${checks.length ? `<ul class="reasons">${checks.map((c) => `<li>${c}</li>`).join('')}</ul>` : ''}`
       : `<p class="soft">${why[x.reason] || T('Lecture impossible pour le moment.', 'Cannot read it right now.')} ${T('Remplissez avec les boutons.', 'Use the buttons below.')}</p>`}</div>` : ''}</div>`;
 }
@@ -577,6 +606,7 @@ async function refresh(force) {
 function go(role) {
   if (S.call) ACTIONS.endcall();
   S.role = role; S.quiet = true;
+  if (mic) mic.abort();
   if (location.hash.slice(1) !== role) location.hash = role;
   const app = document.getElementById('app');
   app.classList.remove('in'); void app.offsetWidth; app.classList.add('in');
@@ -626,6 +656,7 @@ const ACTIONS = {
   go: async (d) => { await post(d.id, 'travel', { action: 'leave', minutes: S.leaving.minutes }); S.leaving = null; },
   arrive: (d) => post(d.id, 'travel', { action: 'arrive' }),
   closing: (d) => { S.closing = { id: d.id, outcome: null, parts: [], qty: {}, minutes: 60, text: '', reading: false, read: null }; },
+  dictate: (d) => { if (mic) mic.stop(); else listen(d.id); },
   read: async (d) => {
     const f = S.closing;
     if (!f.text.trim()) return;

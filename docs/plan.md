@@ -140,7 +140,7 @@ Only on text, and a person always confirms the result.
 | The technician finishes | **Needed.** Turns the sentence into parts, minutes and outcome | The technician picks them with buttons |
 | The customer writes instead of picking | Optional, only when our own classifier is unsure | Our classifier decides and the office can change it |
 
-**Written or spoken, one text box.** The technician types, or taps the microphone on the phone's keyboard, which turns speech into text at no cost. The model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
+**Written or spoken, one text box.** The technician taps "Dictate" and speaks, or types. The browser turns speech into French text at no cost, and the report is filled in when they stop talking. Chrome and Safari can do it; elsewhere the button is hidden and the text box does the same job. The browser may send the audio to its maker's speech service (Google, Apple). Our model only ever receives text, so we need no paid speech service. To test on a real phone in French before the demo.
 
 Parts, who goes, the invoice and payment steps use no AI model: they are counts and rules in code.
 
