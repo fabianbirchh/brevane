@@ -25,6 +25,12 @@ class Million(unittest.TestCase):
             self.assertIn(l["status"], ("screen", "code", "todo"))
             self.assertTrue(l["source"])
 
+    def test_new_contracts_count_the_gain_not_the_fee(self):
+        from app import revenue
+        g = revenue.guarantee_test()
+        self.assertEqual(self.by["prospects"]["base"], round(g["revenue_contract"] - g["revenue_per_visit"]))
+        self.assertLess(self.by["prospects"]["base"], g["fees"])
+
     def test_cash_is_kept_out_of_the_yearly_levers(self):
         self.assertEqual({c["key"] for c in self.s["cash"]}, {"to_bill", "overdue"})
         self.assertFalse({"to_bill", "overdue"} & set(self.by))
