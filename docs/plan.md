@@ -1,6 +1,6 @@
 # The plan
 
-**Premier Coup** (working name). In French, *du premier coup* means "at the first try": fixed on the first visit, billed right the first time.
+**Sitôt**. In French, *sitôt dit, sitôt fait* means "no sooner said than done": the customer says it, and the visit, the part and the invoice follow.
 
 **From breakdown to payment with no phone calls and no paper: the right technician, with the right part.**
 
@@ -278,10 +278,11 @@ flowchart LR
 | `app/symptoms.py` | Customer text to fault code | Done and measured |
 | `app/dispatch.py` | Sorts requests by urgency and proposes who goes | Done (Pau) and tested on the December schedule |
 | `app/geo/clients.csv` | Coordinates of each customer, from the French government's address service | Done (Pau) |
-| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau); prices come from `analysis/brevane.py` |
+| `app/core.py` | The state of the demo: requests, statuses, a first version of where the part is and of the invoice | First version (Fabian) |
+| `app/rules.py` | Contract, price, doubts, where the part is, payment steps | To do (Pau): takes over `where()` and `invoice()` from `core.py`; prices come from `analysis/brevane.py` |
 | `app/report.py` | Technician's sentence to parts, minutes and outcome | To do (Fabian) |
-| `app/server.py` | API and pages | To do (Fabian) |
-| `app/static/` | `customer.html`, `office.html`, `technician.html` and a shared style | To do (Fabian) |
+| `app/server.py` | API and pages | First version (Fabian) |
+| `app/static/` | One page with the three screens: `index.html`, `app.js`, `app.css`. French, with an English switch | First version (Fabian) |
 
 ### API
 Agreed first, so we can work at the same time.
@@ -349,7 +350,7 @@ Told as next steps, not built: live traffic, text messages, online payment, send
 ## 11. Still open
 
 - [ ] **AI model key: needed, decide by 13:00.** Without it the running product uses no generative AI at all, in a hackathon about AI-native companies, and we lose the technician's spoken report, which is the organisers' own first example. Sponsors may offer free credits. The buttons stay as the fallback if the model fails.
-- [ ] **Product name:** Premier Coup, unless we find something better.
+- [x] **Product name:** Sitôt. Trademarks not checked.
 - [ ] **Price and contract** for the pitch.
 - [ ] **Two real cases** for the demo, one per site.
 - [ ] **Ask the organisers** whether the sales pitch to the CEO is scored.

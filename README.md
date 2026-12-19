@@ -1,6 +1,6 @@
-# Premier Coup
+# Sitôt
 
-Fixed on the first visit, billed right the first time. Built for Brévane Froid & Cuisine.
+*Sitôt dit, sitôt fait*: no sooner said than done. A breakdown goes from the customer to the office to the technician to the invoice, with the right part in the van. Built for Brévane Froid & Cuisine.
 
 Kaoly Hackathon, Paris, 19 December 2026.
 
@@ -13,7 +13,9 @@ Kaoly Hackathon, Paris, 19 December 2026.
 
 ## Status
 
-The plan is set and the parts model is measured. The app is being built.
+The three screens (customer, office, technician) work end to end on Brévane's real schedule of 1-5 December. Not online yet. The technician still confirms the report with buttons; reading a spoken sentence with an AI model comes next.
+
+Run it: `python3 app/server.py`, then open port 8000 on your machine in a browser. It needs Python 3.9 or later and nothing else.
 
 **From breakdown to payment with no phone calls and no paper: the right technician, with the right part.** One web app for three people: the customer reports, the office confirms who goes, the technician knows what to load and the invoice comes out calculated and followed until it is paid, in Paris and in Lyon.
 
