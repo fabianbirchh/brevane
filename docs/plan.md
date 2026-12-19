@@ -223,6 +223,8 @@ A replay of the 24 months (`app/learning.py`) is at `#learn`, kept off the offic
 
 ## 5. What it is worth
 
+[2027-29 roadmap and best-case calculator](roadmap.md)
+
 Brévane needs about €1M a year. This does not deliver all of it, and the lines below must not be added up.
 
 | What | Size | Kind | What we assume |
