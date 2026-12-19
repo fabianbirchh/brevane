@@ -65,10 +65,14 @@ def levers():
     out.append(_lever("renewals", sum(B.number(k["prix_annuel_ht"]) for k in lapsed) / 2, round(len(lapsed) / 2),
                       "yearly price of the contracts that lapse in a year without renewal (24 months / 2)", "contrats_maintenance.csv", "money"))
 
-    # 5. New contracts: customers with 3+ breakdowns a year who would have paid less with one (rules.contract_prospects).
-    prospects = [p for p in rules.contract_prospects() if p["best"]]
-    out.append(_lever("prospects", sum(p["best"]["fee"] for p in prospects), len(prospects),
-                      "yearly fee of the best contract for customers with 3+ breakdowns and none", "rules.contract_prospects", "money"))
+    # 5. New contracts. Not the fee: these customers already pay per visit, and the contract was picked because it
+    # costs them less. The gain is what they pay the next year with the contract minus what they would have paid per
+    # visit. Measured on last year's cohort (revenue.guarantee_test): customers picked on a bad year break down less
+    # the next one, so the fee is worth more than the visits it replaces.
+    g = revenue.guarantee_test()
+    out.append(_lever("prospects", g["revenue_contract"] - g["revenue_per_visit"], g["customers"],
+                      "next year's revenue with the contract minus per visit, for customers with 3+ breakdowns and none "
+                      f"(measured on last year's {g['customers']}; €{g['fees']:,} of fees)", "revenue.guarantee_test, rules.contract_prospects", "money"))
 
     # 6. Legal leak checks late, at customers visited this year (revenue.fgas_due), at the price list.
     fgas = revenue.fgas_due(B.TODAY)
@@ -79,8 +83,11 @@ def levers():
     try:
         from app import kit
         k = kit.proposal()
-        out.append(_lever("van_kit", sum(s["hours_year"] * s["labour"] for s in k["sites"]), sum(s["hours_year"] for s in k["sites"]),
-                          "technician hours a year no longer spent on return visits, at the labour price", "app/kit.py", "parts", unit="hours"))
+        lever = _lever("van_kit", sum(s["hours_year"] * s["labour"] for s in k["sites"]), sum(s["hours_year"] for s in k["sites"]),
+                       "technician hours a year no longer spent on return visits, at the labour price: money only if they go "
+                       "to billable work", "app/kit.py", "parts", unit="hours")
+        lever["one_off"] = sum(s.get("switch_buy", 0) for s in k["sites"]) or None  # buying the added parts once
+        out.append(lever)
     except ImportError:
         pass
     return out
